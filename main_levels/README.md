@@ -22,3 +22,17 @@ Only **AXO** and **AugmentedMagic** may change this folder (see
 
 `_main_levels.json` wins over the field in the file, and its `name` (optional)
 renames the level in the game.
+
+## Coin-locked levels (like Golden Vault)
+
+Add `"coins_needed"` to a level in `_main_levels.json` and it stays **LOCKED** in the
+game until the player has collected that many coins in main levels (the built-in
+levels plus this folder):
+
+```json
+{
+  "my-coin-demon.json": {"name": "My Coin Demon", "difficulty": "DEMON", "coins_needed": 30}
+}
+```
+
+Any difficulty works. Leave `coins_needed` out (or set it to 0) for no lock.

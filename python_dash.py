@@ -7202,6 +7202,10 @@ class Game:
             ld.author = data.author
             ld.key = "main:" + fn
             ld.base_name = ld.name
+            try:                               # "coins_needed": locked until you have
+                ld.need_coins = max(0, int(info.get("coins_needed") or 0))   # that many
+            except (TypeError, ValueError):    # main-level coins (like Golden Vault)
+                ld.need_coins = 0
             if ld.name in TOP_DEMONS:
                 ld.title = "#%d  %s" % (TOP_DEMONS.index(ld.name) + 1, ld.name)
             out.append(ld)
