@@ -2300,7 +2300,7 @@ def build_golden_vault(lv):
         ("cube", [(p_speed, 1.8), (p_cube_double,), (p_cube_orb2,), (p_cube_split,),
                   (p_cube_double,), (p_speed, 1.0)]),
     ])
-    for c, r in ((203, 8), (447, 6), (691, 2)):
+    for c, r in ((203, 8), (447, 6), (807, 2)):    # (the 3rd: one jump in the 1x cube end)
         lv.coin(c, r)
 
 
