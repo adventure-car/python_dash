@@ -217,7 +217,8 @@ def net_request(method, url, data=None, headers=None, timeout=15):
 # --------------------------------------------------------------------------
 # Constants
 # --------------------------------------------------------------------------
-GAME_VERSION = "0.9.1"      # shown on the home screen, the pause menu and the launcher
+GAME_VERSION = "0.9.1"
+MAX_COINS = 5               # coins one level can have (more are left out when it loads)      # shown on the home screen, the pause menu and the launcher
 W, H = 960, 540
 FPS = 60
 B = 40                      # block size in pixels
@@ -961,6 +962,10 @@ class Level:
         return top
 
     def finalize(self):
+        coins = sorted((o for o in self.objs if o.kind == "coin"), key=lambda o: (o.col, o.row))
+        if len(coins) > MAX_COINS:               # (only the first MAX_COINS coins count)
+            extra = {id(o) for o in coins[MAX_COINS:]}
+            self.objs = [o for o in self.objs if id(o) not in extra]
         # The ceiling sits one block above the highest object (never lower than
         # MIN_CEIL_ROWS).  A level built for the classic 10-block corridor - something
         # touching row 10 - keeps its ceiling right on top of it, as before.
@@ -4579,7 +4584,7 @@ def fetch_online_levels(out):
                 d = LevelData.from_json(j)
                 found.append({"file": fn, "raw": raw, "name": d.name, "author": d.author,
                               "modes": d.mode_list(), "objects": d.object_count(),
-                              "coins": sum(1 for v in d.cells.values() if v[0] == "coin"),
+                              "coins": min(MAX_COINS, d.coin_count()),
                               "music": j.get("music") or "", "description": d.description,
                               "uploaded": str(j.get("uploaded_at") or ""),
                               "version": version_str(j.get("version")),
@@ -5039,6 +5044,12 @@ class Editor:
                 self.data.bg[(col, row)] = (kind, flip, self.group, self.bg_color)
             else:
                 kind, flip, colr = self.placed(kind, flip)
+                old = self.data.cells.get((col, row))
+                if (kind == "coin" and not (old and old[0] == "coin")
+                        and self.data.coin_count() >= MAX_COINS):
+                    if first:
+                        self.say("A level can have at most %d coins" % MAX_COINS)
+                    return
                 self.data.cells[(col, row)] = (kind, flip, self.group, colr)
         elif not first:
             return
@@ -5238,7 +5249,7 @@ class Editor:
     def paste_at(self, col, row):
         d = self.data
         self.push_undo()
-        n = 0
+        n = skipped = 0
         for kind, dc, dr, v in self.clip["items"]:
             c, r = col + dc, row + dr
             if not (0 <= r < EDIT_ROWS and 0 <= c < MAX_COLS):
@@ -5246,6 +5257,11 @@ class Editor:
             v = copy.deepcopy(v)
             if kind in ("cell", "bg"):
                 if c < SAFE_COLS:
+                    continue
+                old = d.cells.get((c, r))
+                if (kind == "cell" and v[0] == "coin" and not (old and old[0] == "coin")
+                        and d.coin_count() >= MAX_COINS):
+                    skipped += 1                    # (a level has at most MAX_COINS coins)
                     continue
                 (d.cells if kind == "cell" else d.bg)[(c, r)] = v
             elif kind == "text":
@@ -5265,7 +5281,9 @@ class Editor:
                     min(EDIT_ROWS - 1, row + self.clip["h"] - 1))
         self.pasting = False
         self.dirty = True
-        self.say("Pasted %d objects" % n)
+        self.say("Pasted %d objects" % n + (
+            "  (%d coins left out - a level can have at most %d)" % (skipped, MAX_COINS)
+            if skipped else ""))
 
     def zone_at_sel(self):
         """The background area exactly covering the selection, or None."""
@@ -8080,7 +8098,8 @@ class Game:
                           "modes": [m for m in lv["modes"] if m in ACCENT],
                           # your progress - the same as on the Downloaded Levels tab
                           "best": best if (have or best) else None,
-                          "coins": (len(self.save.get(key + "#coins", [])), lv.get("coins", 0))
+                          "coins": (len(self.save.get(key + "#coins", [])),
+                                    min(MAX_COINS, int(lv.get("coins", 0) or 0)))
                           if (have or best) else None})
         if not items:
             if self.online_diffs:
@@ -10408,8 +10427,10 @@ class Game:
     def coin_count(self, kind):
         """Coins you've collected: kind "main" = in main levels (the built-in ones and the
         repo's main levels), "user" = in user-made levels you downloaded or imported
-        (not your own levels - you could fill those with coins)."""
+        (not your own levels - you could fill those with coins - and not AUTO levels,
+        which collect their coins by themselves)."""
         builtin = {d.key for d in LEVELS}
+        counted = self.user_coin_levels() if kind == "user" else ()
         n = 0
         for k, v in self.save.items():
             if not (k.endswith("#coins") and isinstance(v, list)):
@@ -10418,9 +10439,21 @@ class Game:
             if kind == "main":
                 ok = base in builtin or base.startswith("main:")
             else:
-                ok = base.startswith("other:")
-            n += len(v) if ok else 0
+                ok = base in counted
+            n += min(len(v), MAX_COINS) if ok else 0     # (older levels could have more)
         return n
+
+    def user_coin_levels(self):
+        """Save keys ("other:<file>") of the downloaded levels whose coins count toward
+        the user-made coin skins: every one you still have that isn't AUTO.  (A level
+        you deleted can't be checked, so its coins stop counting until you get it again.)
+        Remembered until the downloaded levels are reloaded."""
+        other = getattr(self, "other", [])
+        if getattr(self, "_ucl_for", None) is not other:
+            self._ucl_for = other
+            self._ucl = {"other:" + os.path.basename(d.path) for d in other
+                         if d.path and level_rating(d) != "AUTO"}
+        return self._ucl
 
     def crown_earned(self):
         """The Crown is kept for good once earned, even if the Top 1 demon changes."""
@@ -10455,7 +10488,7 @@ class Game:
                 TOP_DEMONS[0] if TOP_DEMONS else "none")
         need = coin_unlock(u)
         if need:
-            where = "main levels" if need[0] == "main" else "user-made levels"
+            where = "main levels" if need[0] == "main" else "non-AUTO user-made levels"
             return "Collect %d coins in %s (you have %d)" % (
                 need[1], where, min(need[1], self.coin_count(need[0])))
         return "Beat %s to unlock it" % u
