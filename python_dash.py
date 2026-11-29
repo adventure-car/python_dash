@@ -217,6 +217,7 @@ def net_request(method, url, data=None, headers=None, timeout=15):
 # --------------------------------------------------------------------------
 # Constants
 # --------------------------------------------------------------------------
+GAME_VERSION = "0.9.1"      # shown on the home screen, the pause menu and the launcher
 W, H = 960, 540
 FPS = 60
 B = 40                      # block size in pixels
@@ -2166,6 +2167,8 @@ def build_warm_up(lv):
         ("cube", [(p_cube_stairs,), (p_cube_split,), (p_cube_orb,), (p_cube_step,),
                   (p_cube_double,)]),
     ])
+    for c, r in ((61, 2), (138, 7), (213, 2)):
+        lv.coin(c, r)                                    # coins (added in 0.9.1)
 
 
 def build_flip_side(lv):
@@ -2182,6 +2185,8 @@ def build_flip_side(lv):
         ("ball", [(p_ball_pair,), (p_ball_cstep,), (p_ball_floor,)]),
         ("cube", [(p_cube_double,)]),
     ])
+    for c, r in ((93, 7), (208, 2), (316, 7)):
+        lv.coin(c, r)                                    # coins (added in 0.9.1)
 
 
 def build_wave_runner(lv):
@@ -2192,6 +2197,8 @@ def build_wave_runner(lv):
         ("wave", [(p_wave_tunnel, "b"), (p_wave_zigzag,), (p_wave_tunnel, "a")]),
         ("cube", [(p_cube_split,)]),
     ])
+    for c, r in ((108, 7), (241, 5), (375, 4)):
+        lv.coin(c, r)                                    # coins (added in 0.9.1)
 
 
 def build_robot_factory(lv):
@@ -2206,6 +2213,8 @@ def build_robot_factory(lv):
         ("ball", [(p_ball_pair,), (p_ball_step,)]),
         ("cube", [(p_cube_orb2,), (p_cube_double,)]),
     ])
+    for c, r in ((80, 4), (200, 2), (274, 6)):
+        lv.coin(c, r)                                    # coins (added in 0.9.1)
 
 
 def build_turbo(lv):
@@ -2222,6 +2231,8 @@ def build_turbo(lv):
         ("cube", [(p_speed, 1.8), (p_cube_spike,), (p_cube_double,), (p_cube_step,),
                   (p_cube_spike,)]),
     ])
+    for c, r in ((97, 0), (216, 6), (336, 2)):
+        lv.coin(c, r)                                    # coins (added in 0.9.1)
 
 
 def build_sky_high(lv):
@@ -2236,6 +2247,8 @@ def build_sky_high(lv):
         ("ship", [(p_ship_gap, 3, 3), (p_ship_gap, 4, 2), (p_ship_gap, 2, 4)]),
         ("cube", [(p_cube_double,)]),
     ])
+    for c, r in ((127, 4), (283, 8), (437, 3)):
+        lv.coin(c, r)                                    # coins (added in 0.9.1)
 
 
 def build_finale(lv):
@@ -2255,6 +2268,35 @@ def build_finale(lv):
                    (p_swing_pillars, 4, 2), (p_swing_spikes,)]),
         ("cube", [(p_cube_orb2,), (p_cube_split,)]),
     ])
+    for c, r in ((158, 3), (348, 2), (538, 4)):
+        lv.coin(c, r)                                    # coins (added in 0.9.1)
+
+
+def build_golden_vault(lv):
+    """The coin demon: locked until you have 20 coins from main levels.  Every mode at
+    high speed, with tight gaps all the way."""
+    compose(lv, [
+        ("cube", [(p_speed, 1.5), (p_cube_double,), (p_cube_split,), (p_cube_orb2,),
+                  (p_cube_dorb,), (p_cube_platform,), (p_cube_double,)]),
+        ("ship", [(p_speed, 1.8), (p_ship_gap, 5, 3), (p_ship_gap, 2, 6), (p_ship_gap, 6, 2),
+                  (p_ship_flip,), (p_ship_gap, 3, 5), (p_ship_gap, 5, 3)]),
+        ("ball", [(p_ball_pair,), (p_ball_cstep,), (p_ball_double,), (p_ball_step,),
+                  (p_ball_pair,)]),
+        ("ufo", [(p_speed, 1.5), (p_ufo_gap,), (p_ufo_spikes,), (p_ufo_flip,),
+                 (p_ufo_floor, 4), (p_ufo_ceil, 4)]),
+        ("wave", [(p_speed, 1.8), (p_wave_tunnel, "c"), (p_wave_zigzag,),
+                  (p_wave_pillars,)]),
+        ("robot", [(p_robot_tower_spike,), (p_robot_spikes,), (p_robot_tower, 3, 2),
+                   (p_robot_stairs,), (p_robot_tower_spike,)]),
+        ("spider", [(p_speed, 1.8), (p_spider_pair,), (p_spider_block_ceil,),
+                    (p_spider_float,), (p_spider_block_floor,), (p_spider_pair,)]),
+        ("swing", [(p_speed, 1.8), (p_swing_pillars, 5, 3), (p_swing_pillars, 3, 5),
+                   (p_swing_pillars, 5, 3), (p_swing_spikes,), (p_swing_pillars, 4, 4)]),
+        ("cube", [(p_speed, 1.8), (p_cube_double,), (p_cube_orb2,), (p_cube_split,),
+                  (p_cube_double,), (p_speed, 1.0)]),
+    ])
+    for c, r in ((203, 8), (447, 6), (691, 2)):
+        lv.coin(c, r)
 
 
 # --------------------------------------------------------------------------
@@ -2880,7 +2922,10 @@ LEVELS = [
              build_velocity_battle),
     LevelDef("Velocity Finish", "DEMON", "TOP 1 DEMON  -  by AugmentedMagic  -  beat it to "
              "earn the Crown cube", build_velocity_finish),
+    LevelDef("Golden Vault", "DEMON", "COIN DEMON  -  collect 20 coins in main levels to "
+             "unlock it  -  3 coins", build_golden_vault),
 ]
+LEVELS[-1].need_coins = 20       # Golden Vault: main-level coins needed before you can play
 
 
 
@@ -3455,8 +3500,14 @@ PALETTES = {
     "crown": ((120, 50, 200), (255, 205, 60)),
     "crystal": ((150, 90, 245), (110, 250, 240)),
     "puppy": ((222, 165, 90), (250, 232, 200)),
+    "yellowlotl": ((255, 215, 70), (255, 150, 40)),
+    "skylotl": ((110, 175, 255), (40, 95, 225)),
+    "whitelotl": ((246, 244, 250), (255, 150, 185)),
+    "purplelotl": ((180, 115, 250), (115, 55, 215)),
 }
-# per mode: (id, name, palette, style, unlocked by beating this level - None = free)
+# per mode: (id, name, palette, style, unlock).  unlock: None = free, a level name = beat
+# that level, "TOP1" = beat the Top 1 demon, "COINS_MAIN:n" / "COINS_USER:n" = collect n
+# coins in main levels / in user-made (downloaded) levels
 _COMMON = [("classic", "Classic", "classic", "classic", None),
            ("inferno", "Inferno", "inferno", "classic", None),
            ("ocean", "Ocean", "ocean", "classic", None),
@@ -3468,7 +3519,11 @@ _SPECIAL = {
              ("visor", "Visor", "inferno", "visor", "Turbo Charge"),
              ("crown", "Crown", "crown", "crown", "TOP1")],      # beat the Top 1 demon
     "ship": [("jet", "Jet", "mono", "jet", "Sky High"),
-             ("axolotl", "Pink Axolotl", "axolotl", "axolotl", "Axolotl Lagoon")],
+             ("axolotl", "Pink Axolotl", "axolotl", "axolotl", "Axolotl Lagoon"),
+             ("axo_yellow", "Yellow Axolotl", "yellowlotl", "axolotl", "COINS_MAIN:5"),
+             ("axo_blue", "Blue Axolotl", "skylotl", "axolotl", "COINS_MAIN:15"),
+             ("axo_white", "White Axolotl", "whitelotl", "axolotl", "COINS_USER:5"),
+             ("axo_purple", "Purple Axolotl", "purplelotl", "axolotl", "COINS_USER:15")],
     "ball": [("swirl", "Swirl", "royal", "swirl", "Flip Side")],
     "ufo": [("alien", "Alien", "toxic", "alien", "Sky High")],
     "wave": [("dart", "Neon Dart", "ocean", "dart", "Neon Gauntlet"),
@@ -3482,6 +3537,15 @@ _SPECIAL = {
 }
 SKINS = {m: [dict(id=i, name=n, a=PALETTES[pal][0], b=PALETTES[pal][1], style=st, unlock=u)
              for i, n, pal, st, u in _COMMON + _SPECIAL[m]] for m in MODE_ORDER}
+
+
+def coin_unlock(u):
+    """"COINS_MAIN:15" -> ("main", 15); anything else -> None."""
+    if isinstance(u, str) and u.startswith("COINS_") and ":" in u:
+        kind, _, n = u[6:].partition(":")
+        if kind in ("MAIN", "USER") and n.isdigit():
+            return kind.lower(), int(n)
+    return None
 
 
 def find_skin(mode, sid):
@@ -3811,22 +3875,24 @@ def special_sprite(s, m, style, a, b, k, t, p):
     if style == "puppy":
         draw_puppy_bot(s, a, b, k, t, getattr(p, "on_ground", True))
         return True
-    if style == "crystal":
-        draw_crystal_monster(s, a, b, k, t)
+    if style == "crystal":                         # (a bit smaller, like the other spiders)
+        _shrunk(s, 0.9, lambda c: draw_crystal_monster(c, a, b, k, t))
         return True
     if style == "crown":
         draw_crown_cube(s, a, b, k, t)
         return True
-    if style == "axocopter":
-        draw_axocopter(s, a, b, k, t)
+    if style == "axocopter":                       # (a bit smaller, like the other swings)
+        _shrunk(s, 0.9, lambda c: draw_axocopter(c, a, b, k, t))
         return True
     if style == "dolphin":                         # small dolphin wave
         draw_dolphin(s, 32, 32, 0.62, a, b, t, outline=k)
         return True
-    if style == "dart":
-        pygame.draw.polygon(s, k, [(58, 32), (10, 16), (22, 32), (10, 48)])
-        pygame.draw.polygon(s, a, [(52, 32), (15, 20), (25, 32), (15, 44)])
-        pygame.draw.line(s, b, (24, 32), (50, 32), 3)
+    if style == "dart":                            # (a bit smaller, like the other waves)
+        def dart(c):
+            pygame.draw.polygon(c, k, [(58, 32), (10, 16), (22, 32), (10, 48)])
+            pygame.draw.polygon(c, a, [(52, 32), (15, 20), (25, 32), (15, 44)])
+            pygame.draw.line(c, b, (24, 32), (50, 32), 3)
+        _shrunk(s, 0.92, dart)
         return True
     if style == "antenna":
         run = p.on_ground
@@ -3872,6 +3938,16 @@ def special_sprite(s, m, style, a, b, k, t, p):
 # --------------------------------------------------------------------------
 # Sprites (drawn procedurally so there are no asset files)
 # --------------------------------------------------------------------------
+def _shrunk(s, f, draw):
+    """Run draw(surface) on a blank 64x64 sprite, then put it on s scaled by f
+    (centred).  Only changes how a skin looks - the hitbox stays the same."""
+    tmp = pygame.Surface((64, 64), pygame.SRCALPHA)
+    draw(tmp)
+    sz = int(64 * f + 0.5)
+    small = pygame.transform.smoothscale(tmp, (sz, sz))
+    s.blit(small, small.get_rect(center=(32, 32)))
+
+
 def make_sprite(p, skin=None):
     s = pygame.Surface((64, 64), pygame.SRCALPHA)
     m, k = p.mode, INK
@@ -6904,6 +6980,7 @@ class Game:
             store_current(None)      # not that account any more: sign in again
         self.check_top1()            # (keeps the Crown if you beat the Top 1 earlier)
         self.skin_mode = 0           # SKINS screen: which game-mode tab
+        self.skin_scroll = 0         # SKINS screen: first card shown
         self.skin_sel = 0
         self.ocean = None            # cached underwater gradient
         self.sea = None              # cached open-ocean gradient
@@ -7828,6 +7905,13 @@ class Game:
                 "modes": self.level_modes(d), "best": self.save.get(d.key, 0),
                 "path": d.path,
                 "coins": (len(self.save.get(d.key + "#coins", [])), self.level_coins(d))}
+        need = getattr(d, "need_coins", 0)
+        if need and self.coin_count("main") < need:      # (Golden Vault: still locked)
+            return {"name": d.title, "sub": "LOCKED  -  collect %d coins in main levels to "
+                    "unlock it (you have %d)" % (need, self.coin_count("main")),
+                    "tag": "LOCKED", "col": (150, 150, 175), "modes": self.level_modes(d),
+                    "best": self.save.get(d.key, 0), "path": d.path,
+                    "coins": (len(self.save.get(d.key + "#coins", [])), self.level_coins(d))}
         return {"name": d.title, "sub": d.blurb, "tag": d.difficulty,
                 "col": DIFF_COLOR[d.difficulty], "modes": self.level_modes(d),
                 "best": self.save.get(d.key, 0), "path": d.path,
@@ -8791,6 +8875,11 @@ class Game:
                 if (d.key.startswith("other:") and d.path
                         and self.ask_update(os.path.basename(d.path), d.name, i)):
                     return                          # a newer version is online: ask first
+                need = getattr(d, "need_coins", 0)
+                if need and self.coin_count("main") < need:
+                    self.say("%s is locked - collect %d coins in main levels (you have %d)"
+                             % (d.name, need, self.coin_count("main")))
+                    return
                 self.start_level(i)
             return
         it = self.items[i]
@@ -9659,6 +9748,8 @@ class Game:
             s.blit(t, (r.centerx - t.get_width() // 2, r.centery - t.get_height() // 2))
         h = self.small.render("ESC: resume    UP/DOWN + ENTER, or click", True, (200, 204, 220))
         s.blit(h, (W // 2 - h.get_width() // 2, H - 34))
+        ver = self.small.render("v" + GAME_VERSION, True, (200, 204, 220))
+        s.blit(ver, (W - ver.get_width() - 14, H - 34))
 
     def draw_pause_button(self):
         r = PAUSE_BUTTON
@@ -9937,6 +10028,8 @@ class Game:
         hint = self.small.render("UP/DOWN + ENTER, or click      F11: fullscreen", True,
                                  (110, 120, 170))
         s.blit(hint, (W // 2 - hint.get_width() // 2, H - 26))
+        ver = self.small.render("v" + GAME_VERSION, True, (110, 120, 170))
+        s.blit(ver, (W - ver.get_width() - 12, H - 26))
         self.present()
 
     # ---- drawing: card lists (level select / my levels) ------------------------------
@@ -10304,9 +10397,30 @@ class Game:
         return False
 
     def skin_unlocked(self, sk):
-        if sk["unlock"] == "TOP1":
+        u = sk["unlock"]
+        if u == "TOP1":
             return self.crown_earned()
-        return sk["unlock"] is None or self.level_beaten(sk["unlock"])
+        need = coin_unlock(u)
+        if need:
+            return self.coin_count(need[0]) >= need[1]
+        return u is None or self.level_beaten(u)
+
+    def coin_count(self, kind):
+        """Coins you've collected: kind "main" = in main levels (the built-in ones and the
+        repo's main levels), "user" = in user-made levels you downloaded or imported
+        (not your own levels - you could fill those with coins)."""
+        builtin = {d.key for d in LEVELS}
+        n = 0
+        for k, v in self.save.items():
+            if not (k.endswith("#coins") and isinstance(v, list)):
+                continue
+            base = k[:-len("#coins")]
+            if kind == "main":
+                ok = base in builtin or base.startswith("main:")
+            else:
+                ok = base.startswith("other:")
+            n += len(v) if ok else 0
+        return n
 
     def crown_earned(self):
         """The Crown is kept for good once earned, even if the Top 1 demon changes."""
@@ -10333,11 +10447,18 @@ class Game:
             self.save["__unlocks__"] = u
             write_save(self.save)
 
-    @staticmethod
-    def unlock_text(sk):
-        if sk["unlock"] == "TOP1":
-            return "the Top 1 demon (now: %s)" % (TOP_DEMONS[0] if TOP_DEMONS else "none")
-        return sk["unlock"]
+    def unlock_hint(self, sk):
+        """How to unlock a skin, e.g. "Beat Sky High to unlock it"."""
+        u = sk["unlock"]
+        if u == "TOP1":
+            return "Beat the Top 1 demon (now: %s) to unlock it" % (
+                TOP_DEMONS[0] if TOP_DEMONS else "none")
+        need = coin_unlock(u)
+        if need:
+            where = "main levels" if need[0] == "main" else "user-made levels"
+            return "Collect %d coins in %s (you have %d)" % (
+                need[1], where, min(need[1], self.coin_count(need[0])))
+        return "Beat %s to unlock it" % u
 
     def skin_for(self, mode):
         sk = find_skin(mode, self.skins.get(mode, "classic"))
@@ -10347,24 +10468,53 @@ class Game:
         self.state = "skins"
         self.skin_mode = 0
         self.skin_sel = [s["id"] for s in SKINS["cube"]].index(self.skin_for("cube")["id"])
+        self.skin_scroll = 0
+        self.skin_follow()
 
     def skin_tab_rect(self, i):
         return pygame.Rect(24 + i * 114, 96, 108, 30)
 
+    SKIN_VIS = 7                 # skin cards on screen at once (the rest scroll)
+
     def skin_card_rect(self, i):
-        return pygame.Rect(24 + i * 114, 150, 108, 132)
+        return pygame.Rect(84 + (i - self.skin_scroll) * 114, 150, 108, 132)
+
+    def skin_visible(self, i):
+        return self.skin_scroll <= i < self.skin_scroll + self.SKIN_VIS
+
+    def skin_max_scroll(self):
+        return max(0, len(SKINS[MODE_ORDER[self.skin_mode]]) - self.SKIN_VIS)
+
+    def skin_scroll_by(self, d):
+        self.skin_scroll = max(0, min(self.skin_max_scroll(), self.skin_scroll + d))
+
+    def skin_follow(self):
+        """Scroll so the highlighted skin is on screen."""
+        if self.skin_sel < self.skin_scroll:
+            self.skin_scroll = self.skin_sel
+        elif self.skin_sel >= self.skin_scroll + self.SKIN_VIS:
+            self.skin_scroll = self.skin_sel - self.SKIN_VIS + 1
+        self.skin_scroll_by(0)
+
+    def skin_arrows(self):
+        """The scroll arrows either side of the cards (only when they don't all fit)."""
+        if not self.skin_max_scroll():
+            return {}
+        return {-1: pygame.Rect(22, 150, 52, 132), 1: pygame.Rect(W - 74, 150, 52, 132)}
 
     def set_skin_mode(self, i):
         self.skin_mode = i % len(MODE_ORDER)
         m = MODE_ORDER[self.skin_mode]
         self.skin_sel = [s["id"] for s in SKINS[m]].index(self.skin_for(m)["id"])
+        self.skin_scroll = 0
+        self.skin_follow()
 
     def equip_skin(self, i):
         m = MODE_ORDER[self.skin_mode]
         sk = SKINS[m][i]
         self.skin_sel = i
         if not self.skin_unlocked(sk):
-            self.say("Locked - beat %s to unlock %s" % (self.unlock_text(sk), sk["name"]))
+            self.say("%s is locked - %s" % (sk["name"], self.unlock_hint(sk)))
             return
         self.skins[m] = sk["id"]
         self.save["__skins__"] = dict(self.skins)
@@ -10380,8 +10530,10 @@ class Game:
                 self.sel = 2
             elif k in (pygame.K_LEFT, pygame.K_a):
                 self.skin_sel = (self.skin_sel - 1) % n
+                self.skin_follow()
             elif k in (pygame.K_RIGHT, pygame.K_d):
                 self.skin_sel = (self.skin_sel + 1) % n
+                self.skin_follow()
             elif k in (pygame.K_UP, pygame.K_w) or (k == pygame.K_TAB and e.mod & pygame.KMOD_SHIFT):
                 self.set_skin_mode(self.skin_mode - 1)
             elif k in (pygame.K_DOWN, pygame.K_s, pygame.K_TAB):
@@ -10390,17 +10542,25 @@ class Game:
                 self.equip_skin(self.skin_sel)
             elif pygame.K_1 <= k <= pygame.K_8:
                 self.set_skin_mode(k - pygame.K_1)
+        elif e.type == pygame.MOUSEWHEEL:                  # wheel / trackpad: scroll
+            d = e.x if abs(e.x) > abs(e.y) else -e.y
+            if d:
+                self.skin_scroll_by(1 if d > 0 else -1)
         elif e.type == pygame.MOUSEMOTION:
             for i in range(n):
-                if self.skin_card_rect(i).collidepoint(e.pos):
+                if self.skin_visible(i) and self.skin_card_rect(i).collidepoint(e.pos):
                     self.skin_sel = i
         elif e.type == pygame.MOUSEBUTTONDOWN and e.button == 1:
             for i in range(len(MODE_ORDER)):
                 if self.skin_tab_rect(i).collidepoint(e.pos):
                     self.set_skin_mode(i)
                     return
+            for d, r in self.skin_arrows().items():
+                if r.collidepoint(e.pos):
+                    self.skin_scroll_by(d)
+                    return
             for i in range(n):
-                if self.skin_card_rect(i).collidepoint(e.pos):
+                if self.skin_visible(i) and self.skin_card_rect(i).collidepoint(e.pos):
                     self.equip_skin(i)
                     return
 
@@ -10409,8 +10569,8 @@ class Game:
         self.draw_menu_bg()
         t = self.big.render("SKINS", True, (255, 255, 255))
         s.blit(t, (W // 2 - t.get_width() // 2, 16))
-        sub = self.small.render("a different look for every game mode - some are unlocked by "
-                                "beating levels", True, (150, 160, 200))
+        sub = self.small.render("a different look for every game mode - unlock some by "
+                                "beating levels or collecting coins", True, (150, 160, 200))
         s.blit(sub, (W // 2 - sub.get_width() // 2, 72))
         mx, my = pygame.mouse.get_pos()
         for i, mode in enumerate(MODE_ORDER):            # one tab per game mode
@@ -10427,7 +10587,24 @@ class Game:
         equipped = self.skin_for(m)["id"]
         dummy = Player()
         dummy.mode, dummy.anim, dummy.on_ground = m, self.menu_t, True
+        for d, r in self.skin_arrows().items():           # scroll arrows
+            can = self.skin_scroll > 0 if d < 0 else self.skin_scroll < self.skin_max_scroll()
+            hov = can and r.collidepoint((mx, my))
+            pygame.draw.rect(s, (40, 46, 90) if hov else (16, 19, 42), r, border_radius=10)
+            pygame.draw.rect(s, (120, 130, 200) if can else (40, 44, 80), r, 2, border_radius=10)
+            cx, cy = r.centerx, r.centery
+            pygame.draw.polygon(s, (230, 235, 255) if can else (60, 64, 100),
+                                [(cx - 9 * d, cy - 16), (cx + 9 * d, cy), (cx - 9 * d, cy + 16)])
+        n = len(SKINS[m])
+        if n > self.SKIN_VIS:                              # where you are in the list
+            track = pygame.Rect(84, 290, self.SKIN_VIS * 114 - 6, 6)
+            pygame.draw.rect(s, (30, 34, 66), track, border_radius=3)
+            kw = max(30, track.w * self.SKIN_VIS // n)
+            kx = track.x + (track.w - kw) * self.skin_scroll // max(1, self.skin_max_scroll())
+            pygame.draw.rect(s, ACCENT[m], (kx, track.y, kw, track.h), border_radius=3)
         for i, sk in enumerate(SKINS[m]):
+            if not self.skin_visible(i):
+                continue
             r = self.skin_card_rect(i)
             sel, eq = i == self.skin_sel, sk["id"] == equipped
             ok = self.skin_unlocked(sk)
@@ -10443,9 +10620,17 @@ class Game:
                 pygame.draw.arc(s, (230, 230, 240), (lx - 9, ly - 20, 18, 22), 0, math.pi, 3)
                 pygame.draw.rect(s, (230, 230, 240), (lx - 12, ly - 8, 24, 18), border_radius=3)
                 pygame.draw.circle(s, (40, 40, 60), (lx, ly), 3)
-            nf = self.small if self.small.size(sk["name"])[0] <= r.w - 8 else self.tiny
-            nm = nf.render(sk["name"], True, (255, 255, 255) if ok else (140, 140, 170))
-            s.blit(nm, (r.centerx - nm.get_width() // 2, r.y + 86))
+            nc = (255, 255, 255) if ok else (140, 140, 170)
+            if self.small.size(sk["name"])[0] <= r.w - 8:
+                nm = self.small.render(sk["name"], True, nc)
+                s.blit(nm, (r.centerx - nm.get_width() // 2, r.y + 86))
+            elif self.tiny.size(sk["name"])[0] <= r.w - 6 or " " not in sk["name"]:
+                nm = self.tiny.render(sk["name"], True, nc)
+                s.blit(nm, (r.centerx - nm.get_width() // 2, r.y + 88))
+            else:                                           # narrow card: two lines
+                for j, part in enumerate(sk["name"].split(" ", 1)):
+                    nm = self.tiny.render(part, True, nc)
+                    s.blit(nm, (r.centerx - nm.get_width() // 2, r.y + 80 + j * 13))
             tag = "EQUIPPED" if eq else ("" if ok else "LOCKED")
             if tag:
                 tg = self.tiny.render(tag, True, (255, 230, 90) if eq else (255, 120, 120))
@@ -10461,14 +10646,14 @@ class Game:
         if self.skin_unlocked(sk):
             lines.append("Equipped" if sk["id"] == equipped else "Click or ENTER to equip")
         else:
-            lines.append("Beat  %s  to unlock it" % self.unlock_text(sk))
+            lines.append(self.unlock_hint(sk))
         for j, ln in enumerate(lines):
             f = self.mid if j == 0 else self.font
             img = f.render(ln, True, (255, 255, 255) if j == 0 else
                            ((150, 230, 160) if self.skin_unlocked(sk) else (255, 150, 150)))
             s.blit(img, (W // 2 - 40, 350 + j * 44))
-        h = self.small.render("LEFT/RIGHT: choose   ENTER: equip   UP/DOWN or TAB: game mode   "
-                              "ESC: back", True, (130, 140, 180))
+        h = self.small.render("LEFT/RIGHT: choose   wheel: scroll   ENTER: equip   UP/DOWN or TAB: "
+                              "game mode   ESC: back", True, (130, 140, 180))
         s.blit(h, (W // 2 - h.get_width() // 2, H - 26))
         self.present()
 
