@@ -459,7 +459,12 @@ COLOR_SLOTS = len(DEFAULT_PALETTE) + 1           # "auto" + 10 colours
 BG_COLORS = [None] + DEFAULT_PALETTE             # (kept for older code paths)
 COLORABLE = {"block", "spike"} | set(RAMPS) | set(SIDE_SPIKES)  # kinds that take a colour
 THEMES = [("", "NORMAL"), ("underwater", "UNDERWATER"), ("ocean", "OCEAN"), ("city", "CITY"),
-          ("crystal", "CRYSTAL"), ("backyard", "BACKYARD"), ("surface", "WATER SURFACE")]
+          ("crystal", "CRYSTAL"), ("backyard", "BACKYARD"), ("surface", "WATER SURFACE"),
+          ("vault", "GOLD VAULT")]
+# The GOLD VAULT theme also turns a level's colours gold (when it is the whole level's
+# theme): background, floor and ceiling lines, and every object left on "auto" colour.
+VAULT_BG = (44, 30, 10)
+VAULT_GOLD = (255, 200, 60)
 # Background areas: part of a level (columns c0-c1, rows r0-r1) can have its own theme.
 ZONES_MAX = 200
 GROUP_MAX = 999
@@ -2302,6 +2307,9 @@ def build_golden_vault(lv):
     ])
     for c, r in ((203, 8), (447, 6), (807, 2)):    # (the 3rd: one jump in the 1x cube end)
         lv.coin(c, r)
+    lv.theme = "vault"                  # gold everything, vault doors and stacks of gold
+    lv.text(2, 6, "GOLDEN VAULT")
+    lv.text(lv.end_col - 7, 5, "Vault cracked!")
 
 
 # --------------------------------------------------------------------------
@@ -7004,6 +7012,7 @@ class Game:
         self.sea = None              # cached open-ocean gradient
         self.city = None             # cached night sky + skyline layers
         self.cave = None             # cached crystal cavern layers
+        self.vault = None            # cached gold vault layers
         self.yard = None             # cached backyard layers
         self.surface_bits = None     # cached water-surface gradients
         self.palette = list(DEFAULT_PALETTE)   # colour slots of the level being drawn
@@ -8995,8 +9004,8 @@ class Game:
         self.particles = []
         self.state = "play"
         first = level.sections[0][0]
-        self.bg = list(BG[first])
-        self.accent = list(ACCENT[first])
+        self.bg = list(VAULT_BG if level.theme == "vault" else BG[first])
+        self.accent = list(VAULT_GOLD if level.theme == "vault" else ACCENT[first])
         self.input_lock = True          # ignore the key that started the level
 
     def start_level(self, idx, from_online=False):
@@ -10294,6 +10303,8 @@ class Game:
         self.tints = lv.group_tints() if lv.pulses else {}
 
         tb, ta = BG[p.mode], ACCENT[p.mode]
+        if lv.theme == "vault":                 # a gold vault: everything turns gold
+            tb, ta = VAULT_BG, VAULT_GOLD
         for i in range(3):
             self.bg[i] += (tb[i] - self.bg[i]) * 0.06
             self.accent[i] += (ta[i] - self.accent[i]) * 0.06
@@ -10338,12 +10349,14 @@ class Game:
         # ground
         floor_s = int(FLOOR + camy)
         if floor_s < H:
-            pygame.draw.rect(s, (8, 8, 20), (0, floor_s, W, H - floor_s))
+            pygame.draw.rect(s, (30, 20, 6) if lv.theme == "vault" else (8, 8, 20),
+                             (0, floor_s, W, H - floor_s))
             pygame.draw.line(s, acc, (0, floor_s), (W, floor_s), 3)
             goff = cam % B
             for i in range(W // B + 2):
                 x = int(i * B - goff)
-                pygame.draw.line(s, (22, 22, 44), (x, floor_s + 3), (x, H), 1)
+                pygame.draw.line(s, (60, 42, 14) if lv.theme == "vault" else (22, 22, 44),
+                                 (x, floor_s + 3), (x, H), 1)
 
         # level objects
         for c in range(c0, c1):
@@ -10882,6 +10895,120 @@ class Game:
                 c = ((200, 170, 255), (160, 255, 245), (255, 180, 240))[i % 3]
                 pygame.draw.circle(s, c, (int(x), int(y)), 1 + (i % 3 == 0))
 
+    # ---- gold vault theme: steel walls, round vault doors and stacks of gold ----------
+    @staticmethod
+    def make_vault_wall():
+        """The back wall: dark bronze steel panels with rivets (tiles every 160 px)."""
+        wall = pygame.Surface((W + 160, FLOOR))
+        for y in range(FLOOR):
+            u = y / FLOOR
+            wall.fill((int(52 - 22 * u), int(36 - 16 * u), int(14 - 6 * u)), (0, y, W + 160, 1))
+        for px in range(0, W + 160, 160):
+            for py in range(0, FLOOR, 120):
+                r = pygame.Rect(px + 4, py + 4, 152, 112)
+                pygame.draw.rect(wall, (66, 48, 20), r, border_radius=6)
+                pygame.draw.rect(wall, (30, 21, 8), r, 2, border_radius=6)
+                pygame.draw.line(wall, (86, 64, 28), (r.x + 6, r.y + 3), (r.right - 6, r.y + 3))
+                for rx, ry in ((r.x + 9, r.y + 9), (r.right - 10, r.y + 9),
+                               (r.x + 9, r.bottom - 10), (r.right - 10, r.bottom - 10)):
+                    pygame.draw.circle(wall, (110, 84, 36), (rx, ry), 3)
+                    pygame.draw.circle(wall, (30, 21, 8), (rx + 1, ry + 1), 1)
+        return wall
+
+    @staticmethod
+    def make_vault_shelves(width, seed):
+        """Shelves of gold bars and coin stacks (see-through, so it never looks like
+        something you can hit).  Tiles seamlessly."""
+        rnd = random.Random(seed)
+        strip = pygame.Surface((width, FLOOR), pygame.SRCALPHA)
+        gold, light, dark = (235, 180, 50), (255, 230, 130), (150, 105, 25)
+        x = 30
+        while x < width - 260:
+            sw = rnd.choice((180, 220, 260))
+            for sy in (FLOOR - 150, FLOOR - 290):           # two shelves, one above the other
+                if sy < CEIL + 40:
+                    continue
+                pygame.draw.rect(strip, (95, 70, 30), (x, sy, sw, 8))
+                pygame.draw.rect(strip, (60, 42, 16), (x + 8, sy + 8, 6, 20))
+                pygame.draw.rect(strip, (60, 42, 16), (x + sw - 14, sy + 8, 6, 20))
+                if rnd.random() < 0.6:                       # a pyramid of gold bars
+                    rows = rnd.choice((2, 3))
+                    bx0 = x + 14 + rnd.randint(0, max(0, sw - 130))
+                    for row in range(rows):
+                        n = rows - row
+                        for k in range(n):
+                            bx = bx0 + row * 17 + k * 34
+                            by = sy - 14 * (row + 1)
+                            pygame.draw.polygon(strip, gold, [(bx, by + 14), (bx + 32, by + 14),
+                                                              (bx + 26, by), (bx + 6, by)])
+                            pygame.draw.line(strip, light, (bx + 7, by + 2), (bx + 25, by + 2), 2)
+                            pygame.draw.polygon(strip, dark, [(bx, by + 14), (bx + 32, by + 14),
+                                                              (bx + 26, by), (bx + 6, by)], 1)
+                else:                                        # stacks of coins
+                    for k in range(rnd.randint(2, 4)):
+                        cx = x + 26 + k * 40 + rnd.randint(-4, 4)
+                        for h in range(rnd.randint(2, 6)):
+                            cy = sy - 5 - h * 6
+                            pygame.draw.ellipse(strip, dark, (cx - 14, cy - 3, 28, 10))
+                            pygame.draw.ellipse(strip, gold, (cx - 14, cy - 5, 28, 10))
+                        pygame.draw.ellipse(strip, light, (cx - 8, cy - 4, 16, 5), 1)
+            x += sw + rnd.randint(60, 160)
+        strip.set_alpha(150)
+        return strip
+
+    def draw_vault_door(self, s, x, y, r, t):
+        """A big round vault door with bolts and a turning handle wheel."""
+        pygame.draw.circle(s, (40, 28, 10), (x, y), r + 10)           # the frame
+        pygame.draw.circle(s, (120, 92, 40), (x, y), r + 10, 4)
+        pygame.draw.circle(s, (96, 72, 30), (x, y), r)                # the door
+        pygame.draw.circle(s, (130, 100, 44), (x, y), r, 3)
+        pygame.draw.circle(s, (78, 58, 24), (x, y), int(r * 0.72), 3)
+        for k in range(16):                                           # bolts round the rim
+            a = k * math.tau / 16
+            pygame.draw.circle(s, (160, 126, 60), (int(x + math.cos(a) * r * 0.86),
+                                                   int(y + math.sin(a) * r * 0.86)), 4)
+        spin = t * 0.01
+        for k in range(6):                                            # handle wheel
+            a = spin + k * math.tau / 6
+            ex, ey = x + math.cos(a) * r * 0.42, y + math.sin(a) * r * 0.42
+            pygame.draw.line(s, (170, 135, 60), (x, y), (int(ex), int(ey)), 5)
+            pygame.draw.circle(s, (200, 165, 80), (int(ex), int(ey)), 6)
+        pygame.draw.circle(s, (70, 52, 20), (x, y), int(r * 0.42), 3)
+        pygame.draw.circle(s, (190, 150, 70), (x, y), 12)
+        pygame.draw.circle(s, (90, 66, 26), (x, y), 12, 2)
+        for k in range(12):                                           # combination dial marks
+            a = -spin * 2 + k * math.tau / 12
+            pygame.draw.line(s, (60, 44, 16), (int(x + math.cos(a) * 7), int(y + math.sin(a) * 7)),
+                             (int(x + math.cos(a) * 11), int(y + math.sin(a) * 11)), 1)
+
+    def draw_vault(self, cam):
+        s = self.screen
+        if self.vault is None:
+            self.vault = (self.make_vault_wall(), self.make_vault_shelves(1900, 7))
+        wall, shelves = self.vault
+        t = self.menu_t
+        s.blit(wall, (-((cam * 0.1) % 160), 0))
+        doors = pygame.Surface((W, FLOOR), pygame.SRCALPHA)          # far: vault doors
+        span = 1300
+        for i in range(2):
+            x = int((i * span / 2 + 380 - cam * 0.2) % span - 200)
+            if -200 < x < W + 200:
+                self.draw_vault_door(doors, x, int((CEIL + FLOOR) / 2 - 10), 120, t + i * 90)
+        doors.set_alpha(120)
+        s.blit(doors, (0, 0))
+        sx = (cam * 0.35) % shelves.get_width()                       # mid: gold on shelves
+        s.blit(shelves, (-sx, 0))
+        s.blit(shelves, (shelves.get_width() - sx, 0))
+        for i in range(26):                                           # glints of gold
+            x = (i * 131 - cam * 0.45) % W
+            y = CEIL + 20 + (i * 67) % (FLOOR - CEIL - 40)
+            ph = (t * 0.06 + i * 0.9) % math.tau
+            if ph < 1.6:
+                r = int(2 + 5 * math.sin(ph / 1.6 * math.pi))
+                c = (255, 235, 150)
+                pygame.draw.line(s, c, (int(x - r), int(y)), (int(x + r), int(y)), 1)
+                pygame.draw.line(s, c, (int(x), int(y - r)), (int(x), int(y + r)), 1)
+
     # ---- city theme: a night skyline with helicopters ---------------------------------
     @staticmethod
     def make_skyline(width, seed, base_h, var_h, body, lit, win_chance):
@@ -11051,6 +11178,8 @@ class Game:
             self.draw_backyard(cam)
         elif theme == "surface":
             self.draw_surface(cam, water_y)
+        elif theme == "vault":
+            self.draw_vault(cam)
         else:                                    # NORMAL: a parallax grid
             s = self.screen
             grid = tuple(min(255, v + 14) for v in bg)
