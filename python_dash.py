@@ -10408,8 +10408,10 @@ class Game:
     def coin_count(self, kind):
         """Coins you've collected: kind "main" = in main levels (the built-in ones and the
         repo's main levels), "user" = in user-made levels you downloaded or imported
-        (not your own levels - you could fill those with coins)."""
+        (not your own levels - you could fill those with coins - and not AUTO levels,
+        which collect their coins by themselves)."""
         builtin = {d.key for d in LEVELS}
+        counted = self.user_coin_levels() if kind == "user" else ()
         n = 0
         for k, v in self.save.items():
             if not (k.endswith("#coins") and isinstance(v, list)):
@@ -10418,9 +10420,21 @@ class Game:
             if kind == "main":
                 ok = base in builtin or base.startswith("main:")
             else:
-                ok = base.startswith("other:")
+                ok = base in counted
             n += len(v) if ok else 0
         return n
+
+    def user_coin_levels(self):
+        """Save keys ("other:<file>") of the downloaded levels whose coins count toward
+        the user-made coin skins: every one you still have that isn't AUTO.  (A level
+        you deleted can't be checked, so its coins stop counting until you get it again.)
+        Remembered until the downloaded levels are reloaded."""
+        other = getattr(self, "other", [])
+        if getattr(self, "_ucl_for", None) is not other:
+            self._ucl_for = other
+            self._ucl = {"other:" + os.path.basename(d.path) for d in other
+                         if d.path and level_rating(d) != "AUTO"}
+        return self._ucl
 
     def crown_earned(self):
         """The Crown is kept for good once earned, even if the Top 1 demon changes."""
@@ -10455,7 +10469,7 @@ class Game:
                 TOP_DEMONS[0] if TOP_DEMONS else "none")
         need = coin_unlock(u)
         if need:
-            where = "main levels" if need[0] == "main" else "user-made levels"
+            where = "main levels" if need[0] == "main" else "non-AUTO user-made levels"
             return "Collect %d coins in %s (you have %d)" % (
                 need[1], where, min(need[1], self.coin_count(need[0])))
         return "Beat %s to unlock it" % u
