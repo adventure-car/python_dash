@@ -217,7 +217,7 @@ def net_request(method, url, data=None, headers=None, timeout=15):
 # --------------------------------------------------------------------------
 # Constants
 # --------------------------------------------------------------------------
-GAME_VERSION = "0.9.1"
+GAME_VERSION = "0.9.2"
 MAX_COINS = 5               # coins one level can have (more are left out when it loads)      # shown on the home screen, the pause menu and the launcher
 W, H = 960, 540
 FPS = 60
@@ -9849,6 +9849,7 @@ class Game:
                 lv.music = path
                 if self.state == "play" and self.player.alive and not self.finished:
                     self.start_level_music()
+        self.remember_online_files()
         if self.state == "myonline" and self.my_online_shown != (
                 id(self.my_online), self.my_online.get("status")):
             self.show_myonline(self.sel)          # (the list arrived from the server)
@@ -10445,15 +10446,48 @@ class Game:
 
     def user_coin_levels(self):
         """Save keys ("other:<file>") of the downloaded levels whose coins count toward
-        the user-made coin skins: every one you still have that isn't AUTO.  (A level
+        the user-made coin skins: every one you still have that isn't AUTO - and, unless
+        it is an online level, has an author who isn't blank and isn't you.  (A level
         you deleted can't be checked, so its coins stop counting until you get it again.)
-        Remembered until the downloaded levels are reloaded."""
+        Remembered until the downloaded levels, your account or the online levels change."""
         other = getattr(self, "other", [])
-        if getattr(self, "_ucl_for", None) is not other:
-            self._ucl_for = other
-            self._ucl = {"other:" + os.path.basename(d.path) for d in other
-                         if d.path and level_rating(d) != "AUTO"}
+        online = self.online_files()
+        me = (self.account or "").strip().lower()
+        stamp = (id(other), me, len(online))
+        if getattr(self, "_ucl_for", None) != stamp:
+            self._ucl_for = stamp
+            keep = set()
+            for d in other:
+                if not d.path or level_rating(d) == "AUTO":
+                    continue
+                fn = os.path.basename(d.path)
+                who = (d.author or "").strip().lower()
+                if fn not in online and (not who or who == me):
+                    continue                 # (not online: blank author, or made by you)
+                keep.add("other:" + fn)
+            self._ucl = keep
         return self._ucl
+
+    def online_files(self):
+        """File names of levels that are (or were) in the Online list.  Remembered in the
+        save file, so this works offline too."""
+        known = self.save.get("__online_files__")
+        files = set(known) if isinstance(known, list) else set()
+        if self.online.get("status") == "ok":
+            files |= {lv["file"] for lv in self.online.get("levels", []) if lv.get("file")}
+        return files
+
+    def remember_online_files(self):
+        """Store the Online list's file names in the save (once each time it loads)."""
+        if (self.online.get("status") != "ok"
+                or getattr(self, "_online_noted", None) is self.online):
+            return
+        self._online_noted = self.online
+        files = self.online_files()
+        known = self.save.get("__online_files__")
+        if not isinstance(known, list) or set(known) != files:
+            self.save["__online_files__"] = sorted(files)
+            write_save(self.save)
 
     def crown_earned(self):
         """The Crown is kept for good once earned, even if the Top 1 demon changes."""
