@@ -1,1 +1,3 @@
-{}
+{
+  "dark-run.json": {"name": "Dark Run", "difficulty": "HARD", "coins_needed": 10}
+}
