@@ -11,6 +11,8 @@ What it does
        If the player has no copy, it is saved in their user (home) folder.
     2. Runs Update(), which quietly makes the installed script smaller.
    It then says "Already up to date", or "Updated, the new file size is 204KB".
+* When the menu opens it also checks GitHub for a newer launcher. If there is one,
+  it replaces this file and restarts itself (once) so the new launcher runs.
 * Play launches the game.
 
 Usage
@@ -55,6 +57,11 @@ RAW_URL = (
     f"https://raw.githubusercontent.com/"
     f"{GITHUB_OWNER}/{GITHUB_REPO}/{GITHUB_BRANCH}/{GAME_FILENAME}"
 )
+LAUNCHER_URL = (
+    f"https://raw.githubusercontent.com/"
+    f"{GITHUB_OWNER}/{GITHUB_REPO}/{GITHUB_BRANCH}/python_dash_launcher.py"
+)
+RESTARTED_ENV = "PYTHON_DASH_LAUNCHER_RESTARTED"   # set after a self-update restart
 
 CONFIG_FILE = Path(__file__).with_name("launcher_config.json")
 VERSION_FILE_NAME = ".python_dash_version"  # sits next to the game file
@@ -109,12 +116,12 @@ def save_config(cfg: dict) -> None:
 # --------------------------------------------------------------------------
 # Checking GitHub and installing
 # --------------------------------------------------------------------------
-def fetch_remote() -> bytes:
+def fetch_remote(url: str = RAW_URL) -> bytes:
     headers = {"User-Agent": "python-dash-launcher"}
     token = os.environ.get("GITHUB_TOKEN")
     if token:
         headers["Authorization"] = f"token {token}"
-    req = urllib.request.Request(RAW_URL, headers=headers)
+    req = urllib.request.Request(url, headers=headers)
     with urllib.request.urlopen(req, timeout=NETWORK_TIMEOUT) as resp:
         data = resp.read()
     # Sanity check: never install something that isn't valid Python.
@@ -159,6 +166,34 @@ def check_and_install(game_path: Path) -> bool:
         return True
 
     return False
+
+
+def update_launcher() -> bool:
+    """Replace this launcher file with GitHub's copy if they differ.
+    Returns True if it was replaced (the launcher should then restart)."""
+    if os.environ.get(RESTARTED_ENV):        # just restarted after updating: don't loop
+        return False
+    me = Path(os.path.abspath(__file__))
+    try:
+        remote = fetch_remote(LAUNCHER_URL)  # (only valid Python gets this far)
+        if b"def run_menu" not in remote:    # (and it really is the launcher)
+            return False
+        if sha256(remote) == sha256(me.read_bytes()):
+            return False
+        atomic_write(me, remote)
+        return True
+    except (OSError, urllib.error.URLError, SyntaxError, UnicodeDecodeError, ValueError):
+        return False                         # offline / read-only - keep this one
+
+
+def restart_launcher() -> None:
+    """Start the (new) launcher file in place of this one."""
+    os.environ[RESTARTED_ENV] = "1"
+    args = [sys.executable, os.path.abspath(__file__)] + sys.argv[1:]
+    if sys.platform.startswith("win"):       # (execv on Windows doesn't replace the window)
+        subprocess.Popen(args)
+        sys.exit(0)
+    os.execv(sys.executable, args)
 
 
 # --------------------------------------------------------------------------
@@ -229,6 +264,7 @@ class State:
         self.status = "Starting..."
         self.busy = False
         self.version = ""        # the installed game's version ("" = unknown)
+        self.restart = False     # True once a new launcher was installed
         self.lock = threading.Lock()
 
     def set(self, text: str) -> None:
@@ -251,7 +287,7 @@ def kb(size: int) -> str:
     return "%dKB" % int(size / 1000 + 0.5)
 
 
-def run_update_async(state: State, game_path: Path) -> None:
+def run_update_async(state: State, game_path: Path, check_launcher: bool = False) -> None:
     """Check GitHub, install if needed, then run Update() - off the UI thread."""
     with state.lock:
         if state.busy:
@@ -261,6 +297,10 @@ def run_update_async(state: State, game_path: Path) -> None:
     def worker():
         try:
             state.set("Checking GitHub...")
+            if check_launcher and update_launcher():
+                state.set("Launcher updated - restarting...")
+                state.restart = True
+                return
             updated = None
             try:
                 updated = check_and_install(game_path)
@@ -432,7 +472,7 @@ def run_menu(game_path: Path | None) -> None:
     if game_path is None:
         game_path = choose_location(Path.home()) or resolve_game_path(None)
 
-    run_update_async(state, game_path)  # menu just opened -> update
+    run_update_async(state, game_path, check_launcher=True)  # menu just opened -> update
 
     def draw_button(rect, label, enabled=True, font=btn_font):
         hover = enabled and rect.collidepoint(pygame.mouse.get_pos())
@@ -491,6 +531,10 @@ def run_menu(game_path: Path | None) -> None:
         screen.blit(path_txt, path_txt.get_rect(center=(320, 395)))
 
         pygame.display.flip()
+        if state.restart and not state.busy:     # a new launcher was downloaded
+            pygame.time.wait(700)                # (long enough to read the message)
+            pygame.quit()
+            restart_launcher()
         clock.tick(30)
 
     pygame.quit()

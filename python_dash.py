@@ -3875,22 +3875,24 @@ def special_sprite(s, m, style, a, b, k, t, p):
     if style == "puppy":
         draw_puppy_bot(s, a, b, k, t, getattr(p, "on_ground", True))
         return True
-    if style == "crystal":
-        draw_crystal_monster(s, a, b, k, t)
+    if style == "crystal":                         # (a bit smaller, like the other spiders)
+        _shrunk(s, 0.9, lambda c: draw_crystal_monster(c, a, b, k, t))
         return True
     if style == "crown":
         draw_crown_cube(s, a, b, k, t)
         return True
-    if style == "axocopter":
-        draw_axocopter(s, a, b, k, t)
+    if style == "axocopter":                       # (a bit smaller, like the other swings)
+        _shrunk(s, 0.9, lambda c: draw_axocopter(c, a, b, k, t))
         return True
     if style == "dolphin":                         # small dolphin wave
         draw_dolphin(s, 32, 32, 0.62, a, b, t, outline=k)
         return True
-    if style == "dart":
-        pygame.draw.polygon(s, k, [(58, 32), (10, 16), (22, 32), (10, 48)])
-        pygame.draw.polygon(s, a, [(52, 32), (15, 20), (25, 32), (15, 44)])
-        pygame.draw.line(s, b, (24, 32), (50, 32), 3)
+    if style == "dart":                            # (a bit smaller, like the other waves)
+        def dart(c):
+            pygame.draw.polygon(c, k, [(58, 32), (10, 16), (22, 32), (10, 48)])
+            pygame.draw.polygon(c, a, [(52, 32), (15, 20), (25, 32), (15, 44)])
+            pygame.draw.line(c, b, (24, 32), (50, 32), 3)
+        _shrunk(s, 0.92, dart)
         return True
     if style == "antenna":
         run = p.on_ground
@@ -3936,6 +3938,16 @@ def special_sprite(s, m, style, a, b, k, t, p):
 # --------------------------------------------------------------------------
 # Sprites (drawn procedurally so there are no asset files)
 # --------------------------------------------------------------------------
+def _shrunk(s, f, draw):
+    """Run draw(surface) on a blank 64x64 sprite, then put it on s scaled by f
+    (centred).  Only changes how a skin looks - the hitbox stays the same."""
+    tmp = pygame.Surface((64, 64), pygame.SRCALPHA)
+    draw(tmp)
+    sz = int(64 * f + 0.5)
+    small = pygame.transform.smoothscale(tmp, (sz, sz))
+    s.blit(small, small.get_rect(center=(32, 32)))
+
+
 def make_sprite(p, skin=None):
     s = pygame.Surface((64, 64), pygame.SRCALPHA)
     m, k = p.mode, INK
@@ -6968,6 +6980,7 @@ class Game:
             store_current(None)      # not that account any more: sign in again
         self.check_top1()            # (keeps the Crown if you beat the Top 1 earlier)
         self.skin_mode = 0           # SKINS screen: which game-mode tab
+        self.skin_scroll = 0         # SKINS screen: first card shown
         self.skin_sel = 0
         self.ocean = None            # cached underwater gradient
         self.sea = None              # cached open-ocean gradient
@@ -10455,21 +10468,46 @@ class Game:
         self.state = "skins"
         self.skin_mode = 0
         self.skin_sel = [s["id"] for s in SKINS["cube"]].index(self.skin_for("cube")["id"])
+        self.skin_scroll = 0
+        self.skin_follow()
 
     def skin_tab_rect(self, i):
         return pygame.Rect(24 + i * 114, 96, 108, 30)
 
+    SKIN_VIS = 7                 # skin cards on screen at once (the rest scroll)
+
     def skin_card_rect(self, i):
-        """Up to 8 cards at full size; more than that and they get narrower to fit."""
-        n = len(SKINS[MODE_ORDER[self.skin_mode]])
-        pitch = min(114, (W - 42) // max(1, n))
-        x0 = 24 if n <= 8 else (W - (pitch * n - 6)) // 2
-        return pygame.Rect(x0 + i * pitch, 150, pitch - 6, 132)
+        return pygame.Rect(84 + (i - self.skin_scroll) * 114, 150, 108, 132)
+
+    def skin_visible(self, i):
+        return self.skin_scroll <= i < self.skin_scroll + self.SKIN_VIS
+
+    def skin_max_scroll(self):
+        return max(0, len(SKINS[MODE_ORDER[self.skin_mode]]) - self.SKIN_VIS)
+
+    def skin_scroll_by(self, d):
+        self.skin_scroll = max(0, min(self.skin_max_scroll(), self.skin_scroll + d))
+
+    def skin_follow(self):
+        """Scroll so the highlighted skin is on screen."""
+        if self.skin_sel < self.skin_scroll:
+            self.skin_scroll = self.skin_sel
+        elif self.skin_sel >= self.skin_scroll + self.SKIN_VIS:
+            self.skin_scroll = self.skin_sel - self.SKIN_VIS + 1
+        self.skin_scroll_by(0)
+
+    def skin_arrows(self):
+        """The scroll arrows either side of the cards (only when they don't all fit)."""
+        if not self.skin_max_scroll():
+            return {}
+        return {-1: pygame.Rect(22, 150, 52, 132), 1: pygame.Rect(W - 74, 150, 52, 132)}
 
     def set_skin_mode(self, i):
         self.skin_mode = i % len(MODE_ORDER)
         m = MODE_ORDER[self.skin_mode]
         self.skin_sel = [s["id"] for s in SKINS[m]].index(self.skin_for(m)["id"])
+        self.skin_scroll = 0
+        self.skin_follow()
 
     def equip_skin(self, i):
         m = MODE_ORDER[self.skin_mode]
@@ -10492,8 +10530,10 @@ class Game:
                 self.sel = 2
             elif k in (pygame.K_LEFT, pygame.K_a):
                 self.skin_sel = (self.skin_sel - 1) % n
+                self.skin_follow()
             elif k in (pygame.K_RIGHT, pygame.K_d):
                 self.skin_sel = (self.skin_sel + 1) % n
+                self.skin_follow()
             elif k in (pygame.K_UP, pygame.K_w) or (k == pygame.K_TAB and e.mod & pygame.KMOD_SHIFT):
                 self.set_skin_mode(self.skin_mode - 1)
             elif k in (pygame.K_DOWN, pygame.K_s, pygame.K_TAB):
@@ -10502,17 +10542,25 @@ class Game:
                 self.equip_skin(self.skin_sel)
             elif pygame.K_1 <= k <= pygame.K_8:
                 self.set_skin_mode(k - pygame.K_1)
+        elif e.type == pygame.MOUSEWHEEL:                  # wheel / trackpad: scroll
+            d = e.x if abs(e.x) > abs(e.y) else -e.y
+            if d:
+                self.skin_scroll_by(1 if d > 0 else -1)
         elif e.type == pygame.MOUSEMOTION:
             for i in range(n):
-                if self.skin_card_rect(i).collidepoint(e.pos):
+                if self.skin_visible(i) and self.skin_card_rect(i).collidepoint(e.pos):
                     self.skin_sel = i
         elif e.type == pygame.MOUSEBUTTONDOWN and e.button == 1:
             for i in range(len(MODE_ORDER)):
                 if self.skin_tab_rect(i).collidepoint(e.pos):
                     self.set_skin_mode(i)
                     return
+            for d, r in self.skin_arrows().items():
+                if r.collidepoint(e.pos):
+                    self.skin_scroll_by(d)
+                    return
             for i in range(n):
-                if self.skin_card_rect(i).collidepoint(e.pos):
+                if self.skin_visible(i) and self.skin_card_rect(i).collidepoint(e.pos):
                     self.equip_skin(i)
                     return
 
@@ -10539,7 +10587,24 @@ class Game:
         equipped = self.skin_for(m)["id"]
         dummy = Player()
         dummy.mode, dummy.anim, dummy.on_ground = m, self.menu_t, True
+        for d, r in self.skin_arrows().items():           # scroll arrows
+            can = self.skin_scroll > 0 if d < 0 else self.skin_scroll < self.skin_max_scroll()
+            hov = can and r.collidepoint((mx, my))
+            pygame.draw.rect(s, (40, 46, 90) if hov else (16, 19, 42), r, border_radius=10)
+            pygame.draw.rect(s, (120, 130, 200) if can else (40, 44, 80), r, 2, border_radius=10)
+            cx, cy = r.centerx, r.centery
+            pygame.draw.polygon(s, (230, 235, 255) if can else (60, 64, 100),
+                                [(cx - 9 * d, cy - 16), (cx + 9 * d, cy), (cx - 9 * d, cy + 16)])
+        n = len(SKINS[m])
+        if n > self.SKIN_VIS:                              # where you are in the list
+            track = pygame.Rect(84, 290, self.SKIN_VIS * 114 - 6, 6)
+            pygame.draw.rect(s, (30, 34, 66), track, border_radius=3)
+            kw = max(30, track.w * self.SKIN_VIS // n)
+            kx = track.x + (track.w - kw) * self.skin_scroll // max(1, self.skin_max_scroll())
+            pygame.draw.rect(s, ACCENT[m], (kx, track.y, kw, track.h), border_radius=3)
         for i, sk in enumerate(SKINS[m]):
+            if not self.skin_visible(i):
+                continue
             r = self.skin_card_rect(i)
             sel, eq = i == self.skin_sel, sk["id"] == equipped
             ok = self.skin_unlocked(sk)
@@ -10587,8 +10652,8 @@ class Game:
             img = f.render(ln, True, (255, 255, 255) if j == 0 else
                            ((150, 230, 160) if self.skin_unlocked(sk) else (255, 150, 150)))
             s.blit(img, (W // 2 - 40, 350 + j * 44))
-        h = self.small.render("LEFT/RIGHT: choose   ENTER: equip   UP/DOWN or TAB: game mode   "
-                              "ESC: back", True, (130, 140, 180))
+        h = self.small.render("LEFT/RIGHT: choose   wheel: scroll   ENTER: equip   UP/DOWN or TAB: "
+                              "game mode   ESC: back", True, (130, 140, 180))
         s.blit(h, (W // 2 - h.get_width() // 2, H - 26))
         self.present()
 
