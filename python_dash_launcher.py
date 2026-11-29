@@ -228,11 +228,22 @@ class State:
     def __init__(self):
         self.status = "Starting..."
         self.busy = False
+        self.version = ""        # the installed game's version ("" = unknown)
         self.lock = threading.Lock()
 
     def set(self, text: str) -> None:
         with self.lock:
             self.status = text
+
+
+def game_version(game_path: Path) -> str:
+    """The version written in the installed game (its GAME_VERSION line), or ""."""
+    try:
+        text = game_path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
+    m = re.search(r"^GAME_VERSION\s*=\s*['\"]([^'\"]+)['\"]", text, re.M)
+    return m.group(1) if m else ""
 
 
 def kb(size: int) -> str:
@@ -264,6 +275,7 @@ def run_update_async(state: State, game_path: Path) -> None:
                 msg = "Updated, the new file size is %s" % kb(game_path.stat().st_size)
             elif updated is False:
                 msg = "Already up to date"
+            state.version = game_version(game_path)
             state.set(msg)
         finally:
             with state.lock:
@@ -403,6 +415,8 @@ def run_menu(game_path: Path | None) -> None:
     loc_btn.center = (320, 292)
 
     state = State()
+    state.version = game_version(game_path) if game_path else ""
+
     def choose_location(start: Path) -> Path | None:
         """Open the browser; returns the chosen game path (or None)."""
         picked = browse_for_game(screen, start)
@@ -459,7 +473,12 @@ def run_menu(game_path: Path | None) -> None:
 
         screen.fill((24, 24, 32))
         title = title_font.render("Python Dash", True, (255, 220, 60))
-        screen.blit(title, title.get_rect(center=(320, 70)))
+        screen.blit(title, title.get_rect(center=(320, 62)))
+        with state.lock:
+            ver = state.version
+        if ver:
+            vt = small_font.render("Version " + ver, True, (170, 170, 190))
+            screen.blit(vt, vt.get_rect(center=(320, 100)))
         draw_button(play_btn, "Play", enabled=not state.busy)
         draw_button(update_btn, "Update", enabled=not state.busy)
         draw_button(loc_btn, "Change Location", enabled=not state.busy, font=small_font)
