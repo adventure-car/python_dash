@@ -1,5 +1,6 @@
 # Python Dash
-Requirements:
+Made with help by Claude
+#Requirements:
 
  Python
  
