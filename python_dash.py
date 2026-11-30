@@ -655,6 +655,37 @@ def solid_hit(o, r):
     return r.bottom - orc.top, y - r.top
 
 
+PORTAL_BLOCKERS = {"block", "spike"} | set(RAMPS) | set(SIDE_SPIKES)
+
+
+def auto_portal_row(blocked, col, ceil_rows):
+    """Where a portal in column col goes when its maker didn't choose: the middle of the
+    biggest open space there (blocked(c) = rows taken in column c), looking at the
+    columns either side too.  Returns a (fractional) row - the portal's centre."""
+    for cols in ((col - 1, col, col + 1), (col,)):
+        taken = set()
+        for c in cols:
+            taken |= blocked(c)
+        runs, start = [], None
+        for r in range(ceil_rows + 1):
+            free = r < ceil_rows and r not in taken
+            if free and start is None:
+                start = r
+            elif not free and start is not None:
+                runs.append((start, r - 1))
+                start = None
+        if runs:
+            mid = (ceil_rows - 1) / 2
+            a, b = max(runs, key=lambda ab: (ab[1] - ab[0], -abs((ab[0] + ab[1]) / 2 - mid)))
+            return (a + b) / 2
+    return (ceil_rows - 1) / 2
+
+
+def portal_row_y(row):
+    """World y of the centre of a (fractional) row."""
+    return FLOOR - (row + 0.5) * B
+
+
 def mix(a, b, u):
     """Colour a blended u (0..1) of the way toward colour b."""
     return tuple(int(x + (y - x) * u) for x, y in zip(a, b))
@@ -889,6 +920,7 @@ class Level:
         self.theme_zones = []    # background areas: (c0, r0, c1, r1, theme)
         self.start_pos = None    # (col, row) where the player starts (None = the usual spot)
         self.palette = list(DEFAULT_PALETTE)   # the level's 10 editable colours
+        self.portal_rows = {}    # "grav:57" -> row its maker put it at (others: automatic)
         defn.builder(self)
         self.finalize()
 
@@ -1026,6 +1058,23 @@ class Level:
         self.coins = sorted((o for o in self.objs if o.kind == "coin"),
                             key=lambda o: (o.col, o.row))
         self.starts_px = [c * B + B // 2 for _, c in self.sections]
+        # where each portal is drawn (world y of its centre): the row its maker chose, or
+        # the middle of the open space in its column
+        taken = defaultdict(set)
+        for o in self.objs:
+            if o.kind in PORTAL_BLOCKERS:
+                w, h = ramp_size(o.kind) if o.kind in RAMPS else (1, 1)
+                for dc in range(w):
+                    taken[o.col + dc].update(range(o.row, o.row + h))
+        self.portal_cy = {}
+        keys = [("mode", c) for _, c in self.sections[1:]] + [
+            ("dual" if o.kind in DUAL_PORTALS else o.kind, o.col) for o in self.objs
+            if o.kind in ("grav", "speed") or o.kind in DUAL_PORTALS]
+        for kind, c in keys:
+            row = self.portal_rows.get("%s:%d" % (kind, c))
+            if row is None:
+                row = auto_portal_row(lambda cc: taken.get(cc, set()), c, self.ceil_rows)
+            self.portal_cy["%s:%d" % (kind, c)] = portal_row_y(row)
         # symmetry portals (x, on) and gravity portals (x, up), in order
         self.dual_x = sorted((o.col * B + B // 2, o.kind == "dual_on") for o in self.objs
                              if o.kind in DUAL_PORTALS)
@@ -1424,6 +1473,8 @@ class LevelData:
         self.gravs = {}      # col -> up (True = flips gravity upward)
         self.portals = {}    # col -> mode
         self.speeds = {}     # col -> speed multiplier
+        self.portal_rows = {}   # "mode:56" / "grav:" / "speed:" / "dual:" -> row it is
+        #                         drawn at (portals not in here are placed automatically)
         self.finish = None   # column of the finish line (None = automatic)
         self.description = ""   # shown in level select; saved in the level file
         self.author = ""     # username of whoever exported it
@@ -1435,13 +1486,38 @@ class LevelData:
         return copy.deepcopy((self.cells, self.bg, self.texts, self.triggers, self.gravs,
                               self.portals, self.speeds, self.finish, self.start_mode,
                               self.name, self.description, self.music, self.theme,
-                              self.palette, self.zones, self.start_pos))
+                              self.palette, self.zones, self.start_pos, self.portal_rows))
 
     def restore(self, snap):
         (self.cells, self.bg, self.texts, self.triggers, self.gravs, self.portals,
          self.speeds, self.finish, self.start_mode, self.name, self.description,
          self.music, self.theme, self.palette, self.zones,
-         self.start_pos) = copy.deepcopy(snap)
+         self.start_pos, self.portal_rows) = copy.deepcopy(snap)
+
+    def portal_keys(self):
+        """ "kind:col" of every portal in the level."""
+        keys = {"mode:%d" % c for c in self.portals} | {"grav:%d" % c for c in self.gravs}
+        keys |= {"speed:%d" % c for c in self.speeds}
+        keys |= {"dual:%d" % c for (c, r), v in self.cells.items() if v[0] in DUAL_PORTALS}
+        return keys
+
+    def live_portal_rows(self):
+        """portal_rows without entries for portals that have been deleted."""
+        keys = self.portal_keys()
+        return {k: r for k, r in self.portal_rows.items() if k in keys}
+
+    def portal_center_row(self, key):
+        """The row a portal's centre is drawn at (chosen, or automatic)."""
+        if key in self.portal_rows:
+            return self.portal_rows[key]
+        taken = defaultdict(set)
+        for (c, r), v in self.cells.items():
+            if v[0] in PORTAL_BLOCKERS:
+                w, h = ramp_size(v[0]) if v[0] in RAMPS else (1, 1)
+                for dc in range(w):
+                    taken[c + dc].update(range(r, r + h))
+        ceil = ceil_rows_for(self.top_row(), self.top_row(anchor=True))
+        return auto_portal_row(lambda cc: taken.get(cc, set()), int(key.split(":")[1]), ceil)
 
     def last_col(self):
         cols = ([c for c, _ in self.cells] + [c for c, _ in self.bg]
@@ -1480,6 +1556,7 @@ class LevelData:
         lv.theme = self.theme
         lv.theme_zones = [tuple(z) for z in self.zones]
         lv.start_pos = tuple(self.start_pos) if self.start_pos else None
+        lv.portal_rows = self.live_portal_rows()
         for (c, r), (text, grp) in self.texts.items():
             lv.text(c, r, text, grp)
         for (c, r), cfg in self.triggers.items():
@@ -1512,6 +1589,9 @@ class LevelData:
             j["theme_zones"] = [list(z) for z in self.zones]
         if self.start_pos:
             j["start"] = list(self.start_pos)
+        rows = self.live_portal_rows()
+        if rows:
+            j["portal_rows"] = dict(sorted(rows.items()))
         if self.difficulty:
             j["difficulty"] = self.difficulty
         if [tuple(p) for p in self.palette] != DEFAULT_PALETTE:
@@ -1577,6 +1657,13 @@ class LevelData:
                 d.start_pos = (sc, sr)
         except (KeyError, TypeError, ValueError):
             pass
+        pr = j.get("portal_rows")
+        if isinstance(pr, dict):
+            for k, r in pr.items():
+                kind, _, c = str(k).partition(":")
+                if kind in ("mode", "grav", "speed", "dual") and c.isdigit() \
+                        and isinstance(r, int) and 0 <= r < EDIT_ROWS:
+                    d.portal_rows["%s:%d" % (kind, int(c))] = r
         for item in j.get("texts") or []:
             try:
                 c, r, t, g = int(item[0]), int(item[1]), str(item[2]), int(item[3])
@@ -4749,6 +4836,14 @@ for _d in _DIRS:
     TOOL_HELP["ramp_" + _d] = "45-degree slope (1 block) - " + _WHERE[_d]
     TOOL_HELP["gramp_" + _d] = "Gentle slope 1/2 (2 wide, 1 tall) - " + _WHERE[_d]
     TOOL_HELP["sramp_" + _d] = "Steep slope 2 (1 wide, 2 tall) - " + _WHERE[_d]
+for _m in MODE_ORDER:
+    TOOL_HELP.setdefault("portal:" + _m, "%s portal" % _m.capitalize())
+for _v in SPEED_VALUES:
+    TOOL_HELP.setdefault("speed:%g" % _v, "Speed portal - %gx speed" % _v)
+TOOL_HELP.setdefault("grav_d", "Gravity portal - gravity pulls down")
+TOOL_HELP.setdefault("grav_u", "Gravity portal - gravity pulls up")
+for _k in [k for k in TOOL_HELP if k.startswith(("portal:", "speed:", "grav_", "dual_"))]:
+    TOOL_HELP[_k] += "  (shown where you click - click again to move it; the whole column works)"
 TOOL_CELL = {
     "block": ("block", False), "spike": ("spike", False), "spike_d": ("spike", True),
     "spike_l": ("spike_l", False), "spike_r": ("spike_r", False),
@@ -5059,6 +5154,8 @@ class Editor:
                         self.say("A level can have at most %d coins" % MAX_COINS)
                     return
                 self.data.cells[(col, row)] = (kind, flip, self.group, colr)
+                if kind in DUAL_PORTALS:
+                    d.portal_rows["dual:%d" % col] = row    # (drawn where you put it)
         elif not first:
             return
         elif tool == "text":
@@ -5071,6 +5168,7 @@ class Editor:
         elif tool in ("grav_d", "grav_u"):
             if col >= SAFE_COLS:
                 d.gravs[col] = (tool == "grav_u")
+                d.portal_rows["grav:%d" % col] = row      # (drawn where you put it)
         elif tool == "finish":
             if col >= SAFE_COLS:
                 d.finish = col
@@ -5080,9 +5178,11 @@ class Editor:
         elif tool.startswith("speed:"):
             if col >= SAFE_COLS:
                 d.speeds[col] = float(tool.split(":")[1])
+                d.portal_rows["speed:%d" % col] = row
         elif tool.startswith("portal:"):
             if col >= PORTAL_MIN_COL:
                 d.portals[col] = tool.split(":")[1]
+                d.portal_rows["mode:%d" % col] = row
 
     def placed(self, kind, flip):
         """(kind, flip, colour) for a main-layer object about to be placed: the chosen
@@ -6478,7 +6578,7 @@ class Editor:
                 g.draw_obj(Obj("speed", c, 0, val=v), cam, acc)
         for c, mode in d.portals.items():
             if lo <= c <= hi:
-                g.draw_mode_portal(mode, c * B - cam, CEIL + 36)
+                g.draw_mode_portal(mode, c * B - cam, CEIL + 36, c)
         for (c, r), (text, grp) in d.texts.items():
             if lo - 6 <= c <= hi + 6 and rlo <= r <= rhi:
                 g.draw_text_obj(TextObj(c, r, text), cam)
@@ -6625,7 +6725,7 @@ class Editor:
                         elif kind == "speed":
                             g.draw_obj(Obj("speed", c, 0, val=v), cam, acc)
                         elif kind == "portal":
-                            g.draw_mode_portal(v, c * B - cam, CEIL + 36)
+                            g.draw_mode_portal(v, c * B - cam, CEIL + 36, c)
                 finally:
                     g.screen = s
                 ghost.set_alpha(150)
@@ -6728,12 +6828,18 @@ class Editor:
         s.blit(it, (W - it.get_width() - 10, FLOOR + 10))
         helptxt = TOOL_HELP.get(hover_tool)
         if helptxt:                                # tooltip just above the palette
-            ht = g.small.render(helptxt, True, (255, 255, 255))
-            box = pygame.Rect(0, 0, ht.get_width() + 14, ht.get_height() + 8)
+            parts = helptxt.split("  (", 1)          # (a note in brackets: its own line)
+            lines = [g.small.render(parts[0], True, (255, 255, 255))]
+            if len(parts) > 1:
+                lines.append(g.small.render("(" + parts[1], True, (190, 200, 235)))
+            lh = lines[0].get_height()
+            box = pygame.Rect(0, 0, max(t.get_width() for t in lines) + 14,
+                              lh * len(lines) + 8)
             box.bottomleft = (min(max(4, mx - 20), W - box.w - 4), FLOOR - 4)
             pygame.draw.rect(s, (20, 24, 50), box, border_radius=6)
             pygame.draw.rect(s, (255, 230, 90), box, 1, border_radius=6)
-            s.blit(ht, (box.x + 7, box.y + 4))
+            for i, ht in enumerate(lines):
+                s.blit(ht, (box.x + 7, box.y + 4 + i * lh))
 
         # top bar
         pygame.draw.rect(s, (14, 16, 36), (0, 0, W, CEIL))
@@ -7014,7 +7120,6 @@ class Game:
         self.cave = None             # cached crystal cavern layers
         self.vault = None            # cached gold vault layers
         self.hitbox_queue = []       # hitboxes to draw on top of the level this frame
-        self.portal_y = {}           # portal -> your height when you went through it
         self.portal_icons = {}       # (mode, skin id) -> small sprite shown in mode portals
         self.yard = None             # cached backyard layers
         self.surface_bits = None     # cached water-surface gradients
@@ -9048,7 +9153,6 @@ class Game:
             self.go_select(self.level_idx)
 
     def spawn(self, sec):
-        self.portal_y = {}                  # (portals follow you again, each attempt)
         self.cp_section = sec
         self.finished = False
         p = self.player
@@ -10008,23 +10112,18 @@ class Game:
                 spr, (24, 24) if mode == "miniwave" else (34, 34))
         return self.portal_icons[key]
 
-    def portal_rect(self, key, sx, wx, w=46):
-        """Where a portal is drawn: 3 blocks tall at screen x sx.  While playing it rides
-        along at your height until you pass it (world x wx), then stays where you went
-        through.  Elsewhere (the editor) it sits halfway up the corridor.
-        Returns (rect, top, bottom) - top/bottom: the column's ends on screen."""
+    def portal_rect(self, key, sx, w=46):
+        """Where a portal is drawn: 3 blocks tall at screen x sx, at the height its maker
+        chose or (if they didn't) the middle of the open space in its column.
+        key: "grav:57" etc.  Returns (rect, top, bottom) - the column's ends on screen."""
         top = int(self.view_ceil + self.camy)
         bottom = int(FLOOR + self.camy)
-        cy = (top + bottom) // 2
-        if self.state == "play" and key is not None:
-            p = self.player
-            if p.x < wx:                        # not through it yet: follow you
-                self.portal_y[key] = p.y
-            else:                               # gone through: stay put
-                self.portal_y.setdefault(key, p.y)
-            cy = int(self.portal_y[key] + self.camy)
+        if self.state == "editor" and self.editor is not None:
+            cy = portal_row_y(self.editor.data.portal_center_row(key))
+        else:
+            cy = getattr(self.level, "portal_cy", {}).get(key, (self.view_ceil + FLOOR) / 2)
         half = int(1.5 * B)
-        cy = max(top + half, min(bottom - half, cy))
+        cy = max(top + half, min(bottom - half, int(cy + self.camy)))
         r = pygame.Rect(0, 0, w, 3 * B)
         r.center = (int(sx), cy)
         return r, top, bottom
@@ -10053,15 +10152,13 @@ class Game:
         pygame.draw.rect(self.screen, (8, 8, 20), lr.inflate(8, 4), border_radius=4)
         self.screen.blit(lab, lr)
 
-    def draw_mode_portal(self, mode, x, label_y, col=None):
+    def draw_mode_portal(self, mode, x, label_y, col):
         """A mode portal (column col, at screen x): the new mode's icon in a portal, with
         its name under the floor."""
         s = self.screen
         if -60 < x < W + 60:
             acc = ACCENT[mode]
-            wx = col * B + B // 2 if col is not None else 0
-            r, top, bottom = self.portal_rect(("mode", col) if col is not None else None,
-                                              x, wx)
+            r, top, bottom = self.portal_rect("mode:%d" % col, x)
             self.draw_portal_frame(r, top, bottom, acc, BG[mode])
             icon = self.portal_icon(mode)
             s.blit(icon, icon.get_rect(center=r.center))
@@ -11527,8 +11624,7 @@ class Game:
         elif k in DUAL_PORTALS:                       # symmetry / unsymmetry portal
             on = k == "dual_on"
             colr = (255, 150, 60) if on else (90, 170, 255)
-            r, top, bottom = self.portal_rect(("obj", k, o.col, o.row), sx + B / 2,
-                                              o.col * B + o.ox + B / 2)
+            r, top, bottom = self.portal_rect("dual:%d" % o.col, sx + B / 2)
             self.draw_portal_frame(r, top, bottom, colr, (20, 18, 34))
             cy = r.centery
             for d in ((-1, 1) if on else (1, -1)):     # two arrows: apart / together
@@ -11550,8 +11646,7 @@ class Game:
                 colr = SPEED_COLOR.get(o.val, (255, 255, 255))
             else:
                 colr = (255, 225, 30) if o.up else (60, 170, 255)
-            r, top, bottom = self.portal_rect(("obj", k, o.col, o.row), sx + B / 2,
-                                              o.col * B + o.ox + B / 2, w=40)
+            r, top, bottom = self.portal_rect("%s:%d" % (k, o.col), sx + B / 2, w=40)
             self.draw_portal_frame(r, top, bottom, colr, (20, 18, 34))
             cx, cy = r.centerx, r.centery
             if k == "speed":
