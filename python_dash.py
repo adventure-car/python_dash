@@ -925,6 +925,8 @@ class Level:
         if not self.portal_rows:             # built-in levels: their portals' main-path rows
             self.portal_rows = dict(BUILTIN_PORTAL_ROWS.get(
                 getattr(defn.builder, "__name__", ""), {}))
+        self.portal_look = dict(BUILTIN_PORTAL_LOOKS.get(
+            getattr(defn.builder, "__name__", ""), {}))
         self.finalize()
 
     # ---- building helpers ------------------------------------------------
@@ -3047,11 +3049,17 @@ BUILTIN_PORTAL_ROWS = {
         "speed:77": 6, "mode:123": 9, "speed:123": 9, "speed:142": 3, "grav:151": 3,
         "grav:160": 5, "mode:191": 2, "grav:192": 2, "speed:228": 7, "mode:230": 6, "mode:251":
         6, "mode:303": 2, "speed:303": 2, "mode:358": 3, "speed:424": 4, "mode:425": 5},
-    "build_velocity_finish": {"speed:17": 1, "grav:28": 0, "mode:47": 7, "mode:77": 6,
-        "speed:77": 6, "mode:123": 9, "speed:123": 9, "speed:142": 3, "grav:151": 3,
-        "grav:160": 5, "mode:191": 2, "grav:192": 2, "speed:228": 7, "mode:230": 6, "mode:251":
+    "build_velocity_finish": {"speed:17": 1, "grav:28": 0, "mode:47": 7, "mode:77": 0,
+        "speed:77": 0, "mode:123": 9, "speed:123": 9, "speed:142": 3, "grav:151": 3,
+        "grav:160": 5, "mode:191": 2, "grav:192": 2, "speed:228": 4.5, "mode:230": 4.5, "mode:251":
         6, "mode:303": 2, "speed:303": 2, "mode:358": 3, "speed:424": 4, "mode:425": 5,
         "mode:451": 0, "speed:452": 0, "speed:499": 2, "mode:728": 2},
+}
+
+# Mode portals drawn as something else.  Velocity Finish's ship portal at checkpoint 5
+# (already in ship mode) only resets gravity to down - so it looks like a down portal.
+BUILTIN_PORTAL_LOOKS = {
+    "build_velocity_finish": {"mode:230": "grav_down"},
 }
 
 
@@ -10211,6 +10219,16 @@ class Game:
         pygame.draw.ellipse(s, colr, r, 4)
         pygame.draw.ellipse(s, tuple(min(255, c + 60) for c in colr), r.inflate(-10, -10), 1)
 
+    def draw_grav_portal(self, r, top, bottom, up, frame=True):
+        """A gravity portal: yellow arrow up, or blue arrow down."""
+        colr = (255, 225, 30) if up else (60, 170, 255)
+        if frame:
+            self.draw_portal_frame(r, top, bottom, colr, (20, 18, 34))
+        cx, cy = r.centerx, r.centery
+        d = -1 if up else 1
+        pygame.draw.polygon(self.screen, colr, [(cx - 10, cy - 9 * d), (cx + 10, cy - 9 * d),
+                                                (cx, cy + 12 * d)])
+
     def draw_portal_label(self, r, text, colr, font=None):
         """A small label just above (or, with no room, below) a portal."""
         lab = (font or self.tiny).render(text, True, colr)
@@ -10606,7 +10624,11 @@ class Game:
 
         # mode portals + labels (the portal rides along at your height)
         for mode, col in secs[1:]:
-            self.draw_mode_portal(mode, col * B - cam, min(H - 24, floor_s + 14), col)
+            if lv.portal_look.get("mode:%d" % col) == "grav_down":    # (looks like one)
+                r, top, bottom = self.portal_rect("mode:%d" % col, col * B - cam, w=40)
+                self.draw_grav_portal(r, top, bottom, False)
+            else:
+                self.draw_mode_portal(mode, col * B - cam, min(H - 24, floor_s + 14), col)
 
         # finish line
         fx = self.level.end_col * B - cam
@@ -11726,9 +11748,7 @@ class Game:
                                                        (x0, cy + 9)], 3)
                 self.draw_portal_label(r, "%gx" % o.val, colr, self.small)
             else:
-                d = -1 if o.up else 1
-                pygame.draw.polygon(s, colr, [(cx - 10, cy - 9 * d), (cx + 10, cy - 9 * d),
-                                              (cx, cy + 12 * d)])
+                self.draw_grav_portal(r, top, bottom, o.up, frame=False)
         if ghost and self.state == "editor":
             w, h = ramp_size(k) if k in RAMPS else (1, 1)
             draw_dashed_rect(s, pygame.Rect(int(sx), sy - (h - 1) * B, w * B, h * B),
