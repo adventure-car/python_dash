@@ -1079,24 +1079,19 @@ class Level:
                 row = auto_portal_row(lambda cc: taken.get(cc, set()), c, self.ceil_rows)
             self.portal_cy["%s:%d" % (kind, c)] = portal_row_y(row)
         # portals sharing a column (a mode portal and a speed portal, say) would cover
-        # each other: the others go next to the first, toward the middle
+        # each other: the others are drawn just after the first, at the same height, so
+        # they all stay on the main path
+        self.portal_dx = {}
         by_col = defaultdict(list)
         order = {"mode": 0, "grav": 1, "speed": 2, "dual": 3}
         for k in self.portal_cy:
             by_col[int(k.split(":")[1])].append(k)
-        mid = (self.ceil_y + FLOOR) / 2
         for c, ks in by_col.items():
             if len(ks) > 1:
                 ks.sort(key=lambda k: order[k.split(":")[0]])
-                y0 = self.portal_cy[ks[0]]
-                lo, hi = self.ceil_y + 1.5 * B, FLOOR - 1.5 * B
-                y0 = max(lo, min(hi, y0))
-                step = (3 * B + 30) if y0 < mid else -(3 * B + 30)    # (room for labels)
                 for i, k in enumerate(ks[1:], 1):
-                    y = y0 + step * i
-                    if not lo <= y <= hi:             # (no room that way: the other way)
-                        y = y0 - step * i
-                    self.portal_cy[k] = max(lo, min(hi, y))
+                    self.portal_cy[k] = self.portal_cy[ks[0]]
+                    self.portal_dx[k] = 50 * i
         # symmetry portals (x, on) and gravity portals (x, up), in order
         self.dual_x = sorted((o.col * B + B // 2, o.kind == "dual_on") for o in self.objs
                              if o.kind in DUAL_PORTALS)
@@ -10194,6 +10189,7 @@ class Game:
             cy = portal_row_y(self.editor.data.portal_center_row(key))
         else:
             cy = getattr(self.level, "portal_cy", {}).get(key, (self.view_ceil + FLOOR) / 2)
+            sx += getattr(self.level, "portal_dx", {}).get(key, 0)   # (shares a column)
         half = int(1.5 * B)
         cy = max(top + half, min(bottom - half, int(cy + self.camy)))
         r = pygame.Rect(0, 0, w, 3 * B)
