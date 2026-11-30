@@ -922,6 +922,9 @@ class Level:
         self.palette = list(DEFAULT_PALETTE)   # the level's 10 editable colours
         self.portal_rows = {}    # "grav:57" -> row its maker put it at (others: automatic)
         defn.builder(self)
+        if not self.portal_rows:             # built-in levels: their portals' main-path rows
+            self.portal_rows = dict(BUILTIN_PORTAL_ROWS.get(
+                getattr(defn.builder, "__name__", ""), {}))
         self.finalize()
 
     # ---- building helpers ------------------------------------------------
@@ -1075,6 +1078,25 @@ class Level:
             if row is None:
                 row = auto_portal_row(lambda cc: taken.get(cc, set()), c, self.ceil_rows)
             self.portal_cy["%s:%d" % (kind, c)] = portal_row_y(row)
+        # portals sharing a column (a mode portal and a speed portal, say) would cover
+        # each other: the others go next to the first, toward the middle
+        by_col = defaultdict(list)
+        order = {"mode": 0, "grav": 1, "speed": 2, "dual": 3}
+        for k in self.portal_cy:
+            by_col[int(k.split(":")[1])].append(k)
+        mid = (self.ceil_y + FLOOR) / 2
+        for c, ks in by_col.items():
+            if len(ks) > 1:
+                ks.sort(key=lambda k: order[k.split(":")[0]])
+                y0 = self.portal_cy[ks[0]]
+                lo, hi = self.ceil_y + 1.5 * B, FLOOR - 1.5 * B
+                y0 = max(lo, min(hi, y0))
+                step = (3 * B + 30) if y0 < mid else -(3 * B + 30)    # (room for labels)
+                for i, k in enumerate(ks[1:], 1):
+                    y = y0 + step * i
+                    if not lo <= y <= hi:             # (no room that way: the other way)
+                        y = y0 - step * i
+                    self.portal_cy[k] = max(lo, min(hi, y))
         # symmetry portals (x, on) and gravity portals (x, up), in order
         self.dual_x = sorted((o.col * B + B // 2, o.kind == "dual_on") for o in self.objs
                              if o.kind in DUAL_PORTALS)
@@ -1717,6 +1739,7 @@ def level_to_data(level, name):
     d.theme = level.theme
     d.zones = [list(z) for z in getattr(level, "theme_zones", [])]
     d.start_pos = getattr(level, "start_pos", None)
+    d.portal_rows = dict(getattr(level, "portal_rows", {}))
     d.palette = list(level.palette)
     for t in level.texts:
         d.texts[(t.col, t.row)] = (t.text, t.group)
@@ -2986,6 +3009,55 @@ TOP_DEMONS = [r["name"] for r in RANKED_LEVELS]          # hardest first: [0] is
 # Completions earned before a level was added to the game: account name -> 100 percent.
 # (Accounts live on each computer, so this goes to any account with that name.)
 VERIFIED_COMPLETIONS = {"Velocity Finish": ["AXO"]}
+
+
+# Where each built-in level's portals are drawn ("kind:col" -> row): the height a solver
+# run went through them at, so they sit on the main path.  (Not listed: automatic.)
+BUILTIN_PORTAL_ROWS = {
+    "build_warm_up": {"mode:97": 0, "mode:177": 0},
+    "build_flip_side": {"mode:44": 0, "mode:142": 9, "mode:232": 0, "mode:303": 0, "mode:349":
+        9},
+    "build_wave_runner": {"mode:40": 0, "mode:186": 0, "mode:218": 0, "mode:410": 0},
+    "build_robot_factory": {"mode:51": 0, "mode:130": 0, "mode:185": 0, "mode:245": 0,
+        "mode:282": 9},
+    "build_turbo": {"speed:18": 0, "speed:57": 0, "speed:87": 0, "speed:113": 0, "mode:123": 0,
+        "speed:132": 0, "speed:179": 0, "mode:189": 0, "speed:198": 0, "speed:225": 0,
+        "speed:266": 0, "mode:276": 0, "speed:285": 0, "speed:325": 0, "mode:335": 0,
+        "speed:344": 0},
+    "build_sky_high": {"grav:39": 0, "grav:59": 9, "mode:98": 0, "grav:150": 0, "grav:168": 9,
+        "mode:179": 0, "mode:405": 0, "mode:450": 0, "mode:492": 0},
+    "build_axolotl_lagoon": {"mode:40": 0, "mode:88": 0, "mode:140": 1, "mode:184": 9},
+    "build_dolphin_bay": {"mode:34": 0, "mode:100": 9, "mode:140": 0, "mode:206": 0},
+    "build_finale": {"mode:82": 0, "grav:111": 0, "grav:131": 9, "mode:152": 0, "mode:214": 0,
+        "grav:234": 0, "grav:252": 9, "mode:274": 0, "mode:386": 0, "mode:456": 0, "mode:528":
+        0, "mode:588": 0},
+    "build_neon_gauntlet": {"speed:8": 0, "grav:34": 1, "grav:52": 9, "mode:56": 3, "mode:110":
+        0, "speed:110": 0, "mode:152": 0, "mode:208": 9, "speed:210": 7},
+    "build_inferno_circuit": {"mode:20": 0, "mode:66": 0, "grav:98": 9, "grav:103": 9,
+        "mode:106": 2, "mode:148": 9, "speed:148": 9, "mode:190": 0, "speed:190": 0},
+    "build_chopper_city": {"speed:6": 0, "mode:40": 1, "mode:92": 9, "mode:132": 2, "mode:170":
+        0, "speed:170": 0, "mode:226": 9, "speed:226": 9},
+    "build_crystal_caverns": {"speed:6": 0, "mode:34": 0, "speed:34": 0, "mode:80": 0,
+        "mode:120": 0, "speed:120": 0, "mode:170": 0, "mode:214": 9},
+    "build_backyard_pups": {"speed:6": 0, "mode:34": 0, "speed:34": 0, "mode:84": 0,
+        "mode:124": 0, "speed:124": 0, "mode:176": 0, "mode:212": 0, "speed:212": 0},
+    "build_abyss_drift": {"speed:6": 0, "mode:46": 1, "grav:64": 1, "grav:86": 4, "mode:96": 1,
+        "speed:96": 1, "grav:106": 0, "grav:122": 9, "mode:146": 0, "mode:186": 0, "speed:186":
+        0},
+    "build_golden_vault": {"speed:9": 0, "mode:96": 0, "speed:105": 1, "grav:142": 4,
+        "grav:162": 8, "mode:193": 1, "mode:264": 0, "speed:273": 0, "grav:301": 0, "grav:319":
+        9, "mode:352": 0, "speed:361": 0, "mode:505": 0, "mode:579": 0, "speed:588": 0,
+        "mode:658": 0, "speed:667": 1, "mode:736": 9, "speed:745": 0, "speed:801": 0},
+    "build_velocity_battle": {"speed:17": 1, "grav:28": 0, "mode:47": 7, "mode:77": 6,
+        "speed:77": 6, "mode:123": 9, "speed:123": 9, "speed:142": 3, "grav:151": 3,
+        "grav:160": 5, "mode:191": 2, "grav:192": 2, "speed:228": 7, "mode:230": 6, "mode:251":
+        6, "mode:303": 2, "speed:303": 2, "mode:358": 3, "speed:424": 4, "mode:425": 5},
+    "build_velocity_finish": {"speed:17": 1, "grav:28": 0, "mode:47": 7, "mode:77": 6,
+        "speed:77": 6, "mode:123": 9, "speed:123": 9, "speed:142": 3, "grav:151": 3,
+        "grav:160": 5, "mode:191": 2, "grav:192": 2, "speed:228": 7, "mode:230": 6, "mode:251":
+        6, "mode:303": 2, "speed:303": 2, "mode:358": 3, "speed:424": 4, "mode:425": 5,
+        "mode:451": 0, "speed:452": 0, "speed:499": 2, "mode:728": 2},
+}
 
 
 LEVELS = [
