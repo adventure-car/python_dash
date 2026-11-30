@@ -7014,6 +7014,7 @@ class Game:
         self.cave = None             # cached crystal cavern layers
         self.vault = None            # cached gold vault layers
         self.hitbox_queue = []       # hitboxes to draw on top of the level this frame
+        self.portal_y = {}           # portal -> your height when you went through it
         self.portal_icons = {}       # (mode, skin id) -> small sprite shown in mode portals
         self.yard = None             # cached backyard layers
         self.surface_bits = None     # cached water-surface gradients
@@ -9047,6 +9048,7 @@ class Game:
             self.go_select(self.level_idx)
 
     def spawn(self, sec):
+        self.portal_y = {}                  # (portals follow you again, each attempt)
         self.cp_section = sec
         self.finished = False
         p = self.player
@@ -10006,30 +10008,61 @@ class Game:
                 spr, (24, 24) if mode == "miniwave" else (34, 34))
         return self.portal_icons[key]
 
-    def draw_mode_portal(self, mode, x, label_y, at_y=None):
-        """A mode portal: a faint beam marking its column (the whole column changes your
-        mode), and a 3-block portal with the new mode's icon in it.  The portal sits at
-        at_y (your height while playing), or halfway up the corridor."""
+    def portal_rect(self, key, sx, wx, w=46):
+        """Where a portal is drawn: 3 blocks tall at screen x sx.  While playing it rides
+        along at your height until you pass it (world x wx), then stays where you went
+        through.  Elsewhere (the editor) it sits halfway up the corridor.
+        Returns (rect, top, bottom) - top/bottom: the column's ends on screen."""
+        top = int(self.view_ceil + self.camy)
+        bottom = int(FLOOR + self.camy)
+        cy = (top + bottom) // 2
+        if self.state == "play" and key is not None:
+            p = self.player
+            if p.x < wx:                        # not through it yet: follow you
+                self.portal_y[key] = p.y
+            else:                               # gone through: stay put
+                self.portal_y.setdefault(key, p.y)
+            cy = int(self.portal_y[key] + self.camy)
+        half = int(1.5 * B)
+        cy = max(top + half, min(bottom - half, cy))
+        r = pygame.Rect(0, 0, w, 3 * B)
+        r.center = (int(sx), cy)
+        return r, top, bottom
+
+    def draw_portal_frame(self, r, top, bottom, colr, fill):
+        """The look every portal shares: a faint dashed beam down its whole column (all
+        of it works), a soft glow, and the portal ring."""
+        s = self.screen
+        beam = pygame.Surface((6, max(1, bottom - top)), pygame.SRCALPHA)
+        for y in range(0, beam.get_height(), 14):
+            pygame.draw.rect(beam, tuple(colr) + (90,), (2, y, 2, 8))
+        s.blit(beam, (r.centerx - 3, top))
+        glow = pygame.Surface(r.inflate(16, 16).size, pygame.SRCALPHA)
+        pygame.draw.ellipse(glow, tuple(colr) + (50,), glow.get_rect())
+        s.blit(glow, r.inflate(16, 16))
+        pygame.draw.ellipse(s, fill, r)
+        pygame.draw.ellipse(s, colr, r, 4)
+        pygame.draw.ellipse(s, tuple(min(255, c + 60) for c in colr), r.inflate(-10, -10), 1)
+
+    def draw_portal_label(self, r, text, colr, font=None):
+        """A small label just above (or, with no room, below) a portal."""
+        lab = (font or self.tiny).render(text, True, colr)
+        lr = lab.get_rect(midbottom=(r.centerx, r.top - 6))
+        if lr.top < self.view_ceil + self.camy + 2:
+            lr.midtop = (r.centerx, r.bottom + 6)
+        pygame.draw.rect(self.screen, (8, 8, 20), lr.inflate(8, 4), border_radius=4)
+        self.screen.blit(lab, lr)
+
+    def draw_mode_portal(self, mode, x, label_y, col=None):
+        """A mode portal (column col, at screen x): the new mode's icon in a portal, with
+        its name under the floor."""
         s = self.screen
         if -60 < x < W + 60:
-            top = int(self.view_ceil + self.camy)
-            bottom = int(FLOOR + self.camy)
             acc = ACCENT[mode]
-            beam = pygame.Surface((6, max(1, bottom - top)), pygame.SRCALPHA)
-            for y in range(0, beam.get_height(), 14):          # dashed beam
-                pygame.draw.rect(beam, acc + (90,), (2, y, 2, 8))
-            s.blit(beam, (int(x) - 3, top))
-            half = int(1.5 * B)
-            cy = (top + bottom) // 2 if at_y is None else int(at_y)
-            cy = max(top + half, min(bottom - half, cy))
-            r = pygame.Rect(0, 0, 46, 3 * B)
-            r.center = (int(x), cy)
-            glow = pygame.Surface(r.inflate(16, 16).size, pygame.SRCALPHA)
-            pygame.draw.ellipse(glow, acc + (50,), glow.get_rect())
-            s.blit(glow, r.inflate(16, 16))
-            pygame.draw.ellipse(s, BG[mode], r)
-            pygame.draw.ellipse(s, acc, r, 4)
-            pygame.draw.ellipse(s, tuple(min(255, c + 60) for c in acc), r.inflate(-10, -10), 1)
+            wx = col * B + B // 2 if col is not None else 0
+            r, top, bottom = self.portal_rect(("mode", col) if col is not None else None,
+                                              x, wx)
+            self.draw_portal_frame(r, top, bottom, acc, BG[mode])
             icon = self.portal_icon(mode)
             s.blit(icon, icon.get_rect(center=r.center))
             txt = self.small.render("MINI WAVE" if mode == "miniwave" else mode.upper(),
@@ -10408,8 +10441,7 @@ class Game:
 
         # mode portals + labels (the portal rides along at your height)
         for mode, col in secs[1:]:
-            self.draw_mode_portal(mode, col * B - cam, min(H - 24, floor_s + 14),
-                                  p.y + camy)
+            self.draw_mode_portal(mode, col * B - cam, min(H - 24, floor_s + 14), col)
 
         # finish line
         fx = self.level.end_col * B - cam
@@ -11493,22 +11525,17 @@ class Game:
                     a0 = spin + a * math.pi / 4
                     pygame.draw.arc(s, col, (cx - 23, cy - 23, 46, 46), a0, a0 + 0.45, 2)
         elif k in DUAL_PORTALS:                       # symmetry / unsymmetry portal
-            top = int(self.view_ceil + self.camy)
-            r = pygame.Rect(0, 0, 30, FLOOR - self.view_ceil)
-            r.midtop = (int(sx + B / 2), top)
             on = k == "dual_on"
             colr = (255, 150, 60) if on else (90, 170, 255)
-            pygame.draw.ellipse(s, colr, r, 5)
-            pygame.draw.ellipse(s, (255, 255, 255), r.inflate(-14, -30), 2)
+            r, top, bottom = self.portal_rect(("obj", k, o.col, o.row), sx + B / 2,
+                                              o.col * B + o.ox + B / 2)
+            self.draw_portal_frame(r, top, bottom, colr, (20, 18, 34))
             cy = r.centery
             for d in ((-1, 1) if on else (1, -1)):     # two arrows: apart / together
-                pygame.draw.polygon(s, colr, [(r.centerx - 7, cy + d * 10),
-                                              (r.centerx + 7, cy + d * 10),
-                                              (r.centerx, cy + d * (10 + 9 * (1 if on else -1)))])
-            lab = self.tiny.render("SYM" if on else "UNSYM", True, colr)
-            lr = lab.get_rect(midtop=(r.centerx, max(top, CEIL) + 6))
-            pygame.draw.rect(s, (8, 8, 20), lr.inflate(8, 4), border_radius=4)
-            s.blit(lab, lr)
+                pygame.draw.polygon(s, colr, [(r.centerx - 9, cy + d * 8),
+                                              (r.centerx + 9, cy + d * 8),
+                                              (r.centerx, cy + d * (8 + 12 * (1 if on else -1)))])
+            self.draw_portal_label(r, "SYM" if on else "UNSYM", colr)
         elif k == "checkpoint":                       # (only seen in the editor)
             if self.state != "editor":
                 return
@@ -11519,30 +11546,26 @@ class Game:
             pygame.draw.polygon(s, colr, [(px + 2, sy + 4), (px + 22, sy + 11),
                                           (px + 2, sy + 18)])
         elif k in ("speed", "grav"):
-            top = int(self.view_ceil + self.camy)
-            r = pygame.Rect(0, 0, 26, FLOOR - self.view_ceil)
-            r.midtop = (int(sx + B / 2), top)
-            cx, cy = r.centerx, r.centery
             if k == "speed":
                 colr = SPEED_COLOR.get(o.val, (255, 255, 255))
-                pygame.draw.ellipse(s, colr, r, 4)
-                n = max(1, SPEED_VALUES.index(o.val) if o.val in SPEED_VALUES else 1)
-                step = max(5, min(10, 20 // n))        # more chevrons = faster
-                for i in range(n):
-                    x0 = cx - 3 - (n - 1) * step // 2 + i * step
-                    pygame.draw.lines(s, colr, False, [(x0, cy - 8), (x0 + 5, cy),
-                                                       (x0, cy + 8)], 2)
-                lab = self.small.render("%gx" % o.val, True, colr)
-                lr = pygame.Rect(0, 0, lab.get_width() + 8, lab.get_height() + 4)
-                lr.midtop = (cx, max(top, CEIL) + 6)
-                pygame.draw.rect(s, (8, 8, 20), lr, border_radius=4)
-                s.blit(lab, (lr.x + 4, lr.y + 2))
             else:
                 colr = (255, 225, 30) if o.up else (60, 170, 255)
-                pygame.draw.ellipse(s, colr, r, 4)
+            r, top, bottom = self.portal_rect(("obj", k, o.col, o.row), sx + B / 2,
+                                              o.col * B + o.ox + B / 2, w=40)
+            self.draw_portal_frame(r, top, bottom, colr, (20, 18, 34))
+            cx, cy = r.centerx, r.centery
+            if k == "speed":
+                n = max(1, SPEED_VALUES.index(o.val) if o.val in SPEED_VALUES else 1)
+                step = max(5, min(8, 16 // n))         # more chevrons = faster
+                for i in range(n):
+                    x0 = cx - 3 - (n - 1) * step // 2 + i * step
+                    pygame.draw.lines(s, colr, False, [(x0, cy - 9), (x0 + 6, cy),
+                                                       (x0, cy + 9)], 3)
+                self.draw_portal_label(r, "%gx" % o.val, colr, self.small)
+            else:
                 d = -1 if o.up else 1
-                pygame.draw.polygon(s, colr, [(cx - 8, cy - 8 * d), (cx + 8, cy - 8 * d),
-                                              (cx, cy + 10 * d)])
+                pygame.draw.polygon(s, colr, [(cx - 10, cy - 9 * d), (cx + 10, cy - 9 * d),
+                                              (cx, cy + 12 * d)])
         if ghost and self.state == "editor":
             w, h = ramp_size(k) if k in RAMPS else (1, 1)
             draw_dashed_rect(s, pygame.Rect(int(sx), sy - (h - 1) * B, w * B, h * B),
