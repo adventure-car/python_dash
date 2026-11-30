@@ -217,7 +217,7 @@ def net_request(method, url, data=None, headers=None, timeout=15):
 # --------------------------------------------------------------------------
 # Constants
 # --------------------------------------------------------------------------
-GAME_VERSION = "0.9.2"
+GAME_VERSION = "0.9.3"
 MAX_COINS = 5               # coins one level can have (more are left out when it loads)      # shown on the home screen, the pause menu and the launcher
 W, H = 960, 540
 FPS = 60
@@ -7013,6 +7013,8 @@ class Game:
         self.city = None             # cached night sky + skyline layers
         self.cave = None             # cached crystal cavern layers
         self.vault = None            # cached gold vault layers
+        self.hitbox_queue = []       # hitboxes to draw on top of the level this frame
+        self.portal_icons = {}       # (mode, skin id) -> small sprite shown in mode portals
         self.yard = None             # cached backyard layers
         self.surface_bits = None     # cached water-surface gradients
         self.palette = list(DEFAULT_PALETTE)   # colour slots of the level being drawn
@@ -9991,15 +9993,47 @@ class Game:
         for y in range(0, H, 80):
             pygame.draw.line(s, (20, 24, 52), (0, y), (W, y), 1)
 
-    def draw_mode_portal(self, mode, x, label_y):
+    def portal_icon(self, mode):
+        """The game mode's look (with your skin), small enough to sit in a portal."""
+        m = "wave" if mode == "miniwave" else mode
+        sk = self.skin_for(m) if m in SKINS else None
+        key = (mode, sk["id"] if sk else "")
+        if key not in self.portal_icons:
+            dummy = Player()
+            dummy.mode, dummy.on_ground = m, True
+            spr = make_sprite(dummy, sk)
+            self.portal_icons[key] = pygame.transform.smoothscale(
+                spr, (24, 24) if mode == "miniwave" else (34, 34))
+        return self.portal_icons[key]
+
+    def draw_mode_portal(self, mode, x, label_y, at_y=None):
+        """A mode portal: a faint beam marking its column (the whole column changes your
+        mode), and a 3-block portal with the new mode's icon in it.  The portal sits at
+        at_y (your height while playing), or halfway up the corridor."""
         s = self.screen
         if -60 < x < W + 60:
-            r = pygame.Rect(0, 0, 30, FLOOR - self.view_ceil)
-            r.midtop = (int(x), int(self.view_ceil + self.camy))
-            pygame.draw.ellipse(s, ACCENT[mode], r, 5)
-            pygame.draw.ellipse(s, BG[mode], r.inflate(-12, -24))
+            top = int(self.view_ceil + self.camy)
+            bottom = int(FLOOR + self.camy)
+            acc = ACCENT[mode]
+            beam = pygame.Surface((6, max(1, bottom - top)), pygame.SRCALPHA)
+            for y in range(0, beam.get_height(), 14):          # dashed beam
+                pygame.draw.rect(beam, acc + (90,), (2, y, 2, 8))
+            s.blit(beam, (int(x) - 3, top))
+            half = int(1.5 * B)
+            cy = (top + bottom) // 2 if at_y is None else int(at_y)
+            cy = max(top + half, min(bottom - half, cy))
+            r = pygame.Rect(0, 0, 46, 3 * B)
+            r.center = (int(x), cy)
+            glow = pygame.Surface(r.inflate(16, 16).size, pygame.SRCALPHA)
+            pygame.draw.ellipse(glow, acc + (50,), glow.get_rect())
+            s.blit(glow, r.inflate(16, 16))
+            pygame.draw.ellipse(s, BG[mode], r)
+            pygame.draw.ellipse(s, acc, r, 4)
+            pygame.draw.ellipse(s, tuple(min(255, c + 60) for c in acc), r.inflate(-10, -10), 1)
+            icon = self.portal_icon(mode)
+            s.blit(icon, icon.get_rect(center=r.center))
             txt = self.small.render("MINI WAVE" if mode == "miniwave" else mode.upper(),
-                                    True, ACCENT[mode])
+                                    True, acc)
             s.blit(txt, (x - txt.get_width() // 2, label_y))
 
     # ---- drawing: home -----------------------------------------------------------------
@@ -10302,6 +10336,7 @@ class Game:
         self.view_ceil = lv.ceil_y
         self.tints = lv.group_tints() if lv.pulses else {}
 
+        self.hitbox_queue = []                  # (filled while drawing, drawn on top)
         tb, ta = BG[p.mode], ACCENT[p.mode]
         if lv.theme == "vault":                 # a gold vault: everything turns gold
             tb, ta = VAULT_BG, VAULT_GOLD
@@ -10371,9 +10406,10 @@ class Game:
             if not t.hidden and c0 - 8 <= t.col + t.ox / B <= c1 + 8:
                 self.draw_text_obj(t, cam)
 
-        # mode portals + labels
+        # mode portals + labels (the portal rides along at your height)
         for mode, col in secs[1:]:
-            self.draw_mode_portal(mode, col * B - cam, min(H - 24, floor_s + 14))
+            self.draw_mode_portal(mode, col * B - cam, min(H - 24, floor_s + 14),
+                                  p.y + camy)
 
         # finish line
         fx = self.level.end_col * B - cam
@@ -10402,8 +10438,12 @@ class Game:
                     spr = pygame.transform.rotozoom(spr, ang, 1.0)
                 s.blit(spr, spr.get_rect(center=(int(pl.x - cam), int(pl.y + camy))))
                 if self.show_hitboxes:
-                    r = pl.rect().move(-int(cam), int(camy))
-                    pygame.draw.rect(s, (0, 255, 0), r, 1)
+                    self.hitbox_queue.append(((0, 255, 0), "rect",
+                                              pl.rect().move(-int(cam), int(camy))))
+
+        for hb in self.hitbox_queue:            # hitboxes: over everything else
+            self.draw_hitbox(hb)
+        self.hitbox_queue = []
 
         # particles
         for pt in self.particles:
@@ -11507,8 +11547,23 @@ class Game:
             w, h = ramp_size(k) if k in RAMPS else (1, 1)
             draw_dashed_rect(s, pygame.Rect(int(sx), sy - (h - 1) * B, w * B, h * B),
                              (255, 255, 255), 5, 4, 1)
-        if self.show_hitboxes and k != "block":
-            pygame.draw.rect(s, (255, 60, 60), o.rect.move(-int(cam), int(self.camy)), 1)
+        if self.show_hitboxes and k != "block" and layer == "main":
+            r = o.rect.move(-int(cam), int(self.camy))
+            if o.kind in RAMPS:                 # a slope: its real (triangle) hitbox
+                shape = ("poly", ramp_points(o.kind, r.x, r.y, r.w, r.h))
+            else:
+                shape = ("rect", r)
+            if self.state == "play":            # (drawn last, on top of every block)
+                self.hitbox_queue.append(((255, 60, 60),) + shape)
+            else:
+                self.draw_hitbox(((255, 60, 60),) + shape)
+
+    def draw_hitbox(self, hb):
+        colr, kind, shape = hb
+        if kind == "poly":
+            pygame.draw.polygon(self.screen, colr, shape, 1)
+        else:
+            pygame.draw.rect(self.screen, colr, shape, 1)
 
     def draw_hud(self, acc):
         s = self.screen
