@@ -7205,7 +7205,7 @@ class Game:
         self.paused = False
         self.pause_sel = 0
         self.settings_return = "home"
-        self.assisted = False        # this attempt used noclip or warping
+        self.assisted = False        # this attempt used noclip, warping or practice mode
         self.toast, self.toast_t = "", 0
         if getattr(self, "startup_note", None):
             self.say(self.startup_note)
@@ -9395,7 +9395,8 @@ class Game:
 
     def respawn(self):
         self.attempt += 1
-        self.assisted = False               # a fresh attempt starts clean
+        if not self.practice:               # a fresh attempt from the start: clean again
+            self.assisted = False           # (practice respawns at a checkpoint: still not)
         # practice: back to the last mode portal you passed (at its checkpoint, if one is
         # placed in it)
         self.spawn(self.cp_section if self.practice else self.playtest_sec)
@@ -9405,8 +9406,8 @@ class Game:
         return max(0, min(100, int(self.player.x / total * 100)))
 
     def record_best(self, pct):
-        # practice runs, editor playtests and assisted attempts (noclip / warping)
-        # never count toward best % or completion
+        # practice runs, editor playtests and assisted attempts (noclip / warping / any
+        # practice mode during the attempt) never count toward best % or completion
         if self.practice or self.playtest or self.assisted:
             return
         key = self.levels[self.level_idx].key
@@ -10013,6 +10014,10 @@ class Game:
                 self.back_from_play()
             elif e.key == pygame.K_p:
                 self.practice = not self.practice
+                if (not self.practice and self.assisted and not self.playtest
+                        and self.player.alive and not self.finished):
+                    self.say("Normal mode - but this attempt used practice, so it won't "
+                             "count. Press R for a run that counts")
             elif e.key == pygame.K_h:
                 self.show_hitboxes = not self.show_hitboxes
                 self.save_settings()
@@ -10116,8 +10121,8 @@ class Game:
             if self.dead_timer <= 0:
                 self.respawn()
             return
-        if self.noclip:
-            self.assisted = True            # any noclip use taints the attempt
+        if self.noclip or self.practice:
+            self.assisted = True            # any noclip / practice use taints the attempt
         self.level.update(p.x, p.y)
         if self.level.spawned:                    # particle triggers
             acc = self.col(self.accent)
@@ -11807,7 +11812,8 @@ class Game:
         s.blit(t, (W - t.get_width() - 12, 14))
         counts = not self.practice and not self.playtest
         if self.assisted and counts:
-            t3 = self.small.render("ASSISTED - this attempt won't count", True, (255, 120, 120))
+            t3 = self.small.render("Practice / noclip / warping used - this attempt won't count",
+                                   True, (255, 120, 120))
             s.blit(t3, (W - t3.get_width() - 12, 38))
         help_txt = ("SPACE/click: action   P: practice   H: hitboxes   R: restart   "
                     + ("1-9: warp   " if self.settings["warp"] else "")
@@ -11839,8 +11845,8 @@ class Game:
                     sk["name"], m.upper()), True, (255, 150, 220))
                 s.blit(t5, (W // 2 - t5.get_width() // 2, H // 2 + 156))
             if self.assisted and counts:
-                t4 = self.font.render("Noclip / warping was used - this run doesn't count",
-                                      True, (255, 120, 120))
+                t4 = self.font.render("Practice mode, noclip or warping was used - this run "
+                                      "doesn't count", True, (255, 120, 120))
                 s.blit(t4, (W // 2 - t4.get_width() // 2, H // 2 + 52))
             mx, my = pygame.mouse.get_pos()
             for key, label, colr in (("replay", "REPLAY (R)", (90, 230, 120)),
