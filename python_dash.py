@@ -4212,15 +4212,90 @@ def make_sprite(p, skin=None):
 # --------------------------------------------------------------------------
 # Save data
 # --------------------------------------------------------------------------
+# Save files carry a signature ("__sig__") so progress can only change through the
+# game: a save edited by hand no longer matches it, and the game goes back to the last
+# good copy (kept next to it as .bak).  The edited file is kept as .edited.
+# (Anyone who reads this code could still sign a fake save - it stops casual editing.)
+SAVE_SEAL = bytes.fromhex("233c5748bca881ac1e250647c2b836384e29418bb6fa553f")
+save_notes = []         # messages for the player about a save that was edited
+
+
+def save_seal(data):
+    body = {k: v for k, v in data.items() if k != "__sig__"}
+    raw = json.dumps(body, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return hmac.new(SAVE_SEAL, raw, hashlib.sha256).hexdigest()
+
+
+def read_save_file(path):
+    """(data, status): status "ok" (signed by the game), "unsigned" (from before saves
+    were signed), "edited" (signature doesn't match), or "missing" (no file / unreadable)."""
+    try:
+        with open(path) as f:
+            data = json.load(f)
+    except Exception:
+        return None, "missing"
+    if not isinstance(data, dict):
+        return None, "edited"
+    sig = data.pop("__sig__", None)
+    if sig is None:
+        return data, "unsigned"
+    ok = isinstance(sig, str) and hmac.compare_digest(sig, save_seal(data))
+    return data, "ok" if ok else "edited"
+
+
+def load_save_file(path):
+    """A save file's progress, or None if there isn't one.  A file that was changed
+    outside the game is set aside (.edited) and the last good copy (.bak) used instead."""
+    data, status = read_save_file(path)
+    if status == "ok":
+        return data
+    backup, bstatus = read_save_file(path + ".bak")
+    if status == "missing":
+        return backup if bstatus == "ok" else None
+    if status == "unsigned" and bstatus != "ok":
+        return data                     # a save from before signing: accepted, once
+    try:                                # edited (or unsigned next to a signed backup)
+        os.replace(path, path + ".edited")
+    except OSError:
+        pass
+    if bstatus == "ok":
+        write_save_file(path, backup)
+        save_notes.append("Your save file was changed outside the game, so your last good "
+                          "save was loaded")
+        return backup
+    save_notes.append("Your save file was changed outside the game, so it couldn't be used "
+                      "(it was kept as save.json.edited)")
+    return {}
+
+
+def write_save_file(path, data):
+    """Write progress with its signature, and keep the same copy as the last good one."""
+    body = {k: v for k, v in data.items() if k != "__sig__"}
+    body["__sig__"] = save_seal(body)
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        for target in (path, path + ".bak"):
+            tmp = target + ".tmp"
+            with open(tmp, "w") as f:
+                json.dump(body, f)
+            os.replace(tmp, target)
+        return True
+    except OSError:
+        return False
+
+
 def load_save():
-    for path in (SAVE_PATH, OLD_SAVE_PATH):
-        try:
-            with open(path) as f:
-                data = json.load(f)
-                if isinstance(data, dict):
-                    return data
-        except Exception:
-            continue
+    data = load_save_file(SAVE_PATH)
+    if data is not None:
+        return data
+    try:                                # (a very old save from before the data folder)
+        with open(OLD_SAVE_PATH) as f:
+            data = json.load(f)
+        if isinstance(data, dict):
+            data.pop("__sig__", None)
+            return data
+    except Exception:
+        pass
     return {}
 
 
@@ -4263,15 +4338,10 @@ def write_save(data):
         # Merge it in first so a save never replaces a higher best with a lower one,
         # then mirror the merged result back into memory.
         merged = data
-        try:
-            with open(path) as f:
-                disk = json.load(f)
-            if isinstance(disk, dict):
-                merged = merge_progress(disk, data)
-        except Exception:
-            merged = data
-        with open(path, "w") as f:
-            json.dump(merged, f)
+        disk = load_save_file(path)             # (only progress the game itself saved)
+        if disk:
+            merged = merge_progress(disk, data)
+        write_save_file(path, merged)
         if merged is not data:
             data.clear()
             data.update(merged)
@@ -7246,7 +7316,7 @@ class Game:
         """Settings belong to this computer, not to an account: they live in the guest file."""
         guest = load_save()
         guest["__settings__"] = dict(self.settings)
-        write_json(SAVE_PATH, guest)
+        write_save_file(SAVE_PATH, guest)
         if _save_target[0] == SAVE_PATH:
             self.save["__settings__"] = dict(self.settings)
 
@@ -7258,12 +7328,7 @@ class Game:
         self.server_user = user if (user and user.get("server")) else None
         if user:
             _save_target[0] = account_save_path(user, self.acc_root)
-            try:
-                with open(_save_target[0]) as f:
-                    data = json.load(f)
-                self.save = data if isinstance(data, dict) else {}
-            except Exception:
-                self.save = {}
+            self.save = load_save_file(_save_target[0]) or {}
             self.account = user["name"]
         else:
             _save_target[0] = SAVE_PATH
@@ -7294,6 +7359,8 @@ class Game:
 
     def server_sync_update(self):
         """Called every frame: fold progress from the server into this computer's copy."""
+        if save_notes:                          # a save was edited outside the game
+            self.say(save_notes.pop(0))
         pull = self.server_pull
         if pull and pull["status"] != "loading":
             self.server_pull = None
@@ -7312,7 +7379,7 @@ class Game:
             before = json.dumps(self.save, sort_keys=True)
             merge_progress(self.save, {k: v for k, v in merged.items() if k != "__skins__"})
             if json.dumps(self.save, sort_keys=True) != before:   # (beaten on another PC)
-                write_json(_save_target[0], self.save)
+                write_save_file(_save_target[0], self.save)
                 self.check_top1()
 
     def grant_verified(self, user):
