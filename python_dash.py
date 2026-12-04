@@ -217,7 +217,7 @@ def net_request(method, url, data=None, headers=None, timeout=15):
 # --------------------------------------------------------------------------
 # Constants
 # --------------------------------------------------------------------------
-GAME_VERSION = "0.9.3"
+GAME_VERSION = "0.9.4"
 MAX_COINS = 5               # coins one level can have (more are left out when it loads)      # shown on the home screen, the pause menu and the launcher
 W, H = 960, 540
 FPS = 60
@@ -3095,8 +3095,8 @@ LEVELS = [
              "dark - 3 coins", build_abyss_drift),
     LevelDef("Velocity Battle", "DEMON", "DEMON  -  by AugmentedMagic",
              build_velocity_battle),
-    LevelDef("Velocity Finish", "DEMON", "TOP 1 DEMON  -  by AugmentedMagic  -  beat it to "
-             "earn the Crown cube", build_velocity_finish),
+    LevelDef("Velocity Finish", "DEMON", "DEMON  -  by AugmentedMagic",
+             build_velocity_finish),
     LevelDef("Golden Vault", "DEMON", "COIN DEMON  -  collect 20 coins in main levels to "
              "unlock it  -  3 coins", build_golden_vault),
 ]
