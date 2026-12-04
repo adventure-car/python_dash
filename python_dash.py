@@ -217,8 +217,8 @@ def net_request(method, url, data=None, headers=None, timeout=15):
 # --------------------------------------------------------------------------
 # Constants
 # --------------------------------------------------------------------------
-GAME_VERSION = "0.9.4"
-MAX_COINS = 5               # coins one level can have (more are left out when it loads)      # shown on the home screen, the pause menu and the launcher
+GAME_VERSION = "0.9.4"      # shown on the home screen, the pause menu and the launcher
+MAX_COINS = 5               # coins one level can have (more are left out when it loads)
 W, H = 960, 540
 FPS = 60
 B = 40                      # block size in pixels
