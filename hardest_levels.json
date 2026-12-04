@@ -1,6 +1,6 @@
 {
   "_comment": "The official hardest-levels list, hardest first (\"first\" is the Top 1 - beating it earns the Crown cube). Each spot is \"ingame:<level name>\" for a built-in or main level, or \"online:<level>\" for a level in the levels/ folder (its file name without .json, or its name). Up to 20; blank spots are skipped. \"info\" holds what the Ranks card shows for each one. See HARDEST_LEVELS.md.",
-  "first": "ingame:Golden Vault",
+  "first": "ingame:Velocity Finish",
   "second": "ingame:Velocity Finish",
   "third": "ingame:Velocity Battle",
   "fourth": "ingame:Neon Gauntlet",
