@@ -1,3 +1,15 @@
 {
-  "dark-run.json": {"name": "Dark Run", "difficulty": "HARD", "coins_needed": 10}
+  "dark-run.json": {
+    "name": "Dark Run",
+    "difficulty": "HARD",
+    "coins_needed": 10
+  },
+  "velocity-battle.json": {
+    "name": "Velocity Battle",
+    "difficulty": "DEMON"
+  },
+  "velocity-finish.json": {
+    "name": "Velocity Finish",
+    "difficulty": "DEMON"
+  }
 }
