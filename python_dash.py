@@ -381,7 +381,7 @@ REPO = "adventure-car/python_dash"                         # online levels + mus
 REPO_BRANCH = "main"
 # --------------------------------------------------------------------------
 # The Python Dash server (python_dash_server.py, run on the owner's computer).
-# Put its address here, e.g. "http://203.0.113.7:8765" - or set the PYTHON_DASH_SERVER
+# Put its  here, e.g. "http://203.0.113.7:8765" - or set the PYTHON_DASH_SERVER
 # environment variable.  When it is set:
 #   * accounts (sign in / sign up) live on the server, and progress syncs to it
 #     automatically (its SQLite database), so it follows you to any computer
@@ -396,10 +396,10 @@ REPO_BRANCH = "main"
 # (comma separated) works too.  Moving to AWS for good = put its address in SERVER_URL.
 # --------------------------------------------------------------------------
 SERVER_URL = (os.environ.get("PYTHON_DASH_SERVER")
-              or "http://72.74.146.144:8765").strip().rstrip("/")  # the host's computer
+              or "http://publicip:8765").strip().rstrip("/")  # the host's computer
 # The host's computer on its own network (for players on the same Wi-Fi, whose router
 # may not loop the public address back).  Add the AWS server here when there is one.
-BACKUP_SERVER_URLS = ["http://10.6.1.143:8765"]
+BACKUP_SERVER_URLS = ["http://ip:8765"]
 BACKUP_SERVER_URLS += [u for u in (os.environ.get("PYTHON_DASH_BACKUP_SERVERS") or "")
                        .split(",") if u.strip()]
 # The server on THIS computer (the host's) is always tried last, so the host's game
