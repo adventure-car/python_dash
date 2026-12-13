@@ -129,7 +129,7 @@ Level editor
   The palette has tabs:  OBJECTS  SLOPES  PADS  ORBS  CLICK PADS  UPSIDE PADS  CLICK ORBS
                          PORTALS  SPEED  TRIGGERS (move, reveal, lights, particle,
                          pulse, rotate, count, camera: zoom 0.1-2 / shift the view,
-                         grow: make a group's text and decoration bigger / smaller)
+                         grow: make a group bigger / smaller - hitboxes too)
   Text boxes: UP/DOWN sets the size (0.5-4x), TAB puts it in front of the player
   (the foreground layer has a TEXT tool too).
   (every pad and orb has an invisible "I-" version)
@@ -493,7 +493,7 @@ class Obj:
         self.val = val
         self.group = group
         self.color = color          # colour slot: 0 = auto, 1-10 = the level's palette
-        self.scale = 1.0            # grow / shrink triggers (decoration layers only)
+        self.scale = 1.0            # grow / shrink triggers (its picture and hitbox)
         self.ox = self.oy = 0.0
         self.ang = 0.0              # degrees, set by rotate triggers (counter-clockwise)
         self.base_kind = kind
@@ -534,15 +534,23 @@ class Obj:
         if not self.ang:
             self.kind = self.base_kind
             self.rect = self.base.move(int(round(ox)), int(round(oy)))
-            return
-        # rotated by a rotate trigger: the hitbox follows the nearest quarter turn
-        q = int(round(self.ang / 90.0)) % 4
-        b = self.base
-        w, h = (b.h, b.w) if q % 2 else (b.w, b.h)
-        self.kind = rotated_kind(self.base_kind, q)
-        r = pygame.Rect(0, 0, w, h)
-        r.center = (b.centerx + int(round(ox)), b.centery + int(round(oy)))
-        self.rect = r
+        else:
+            # rotated by a rotate trigger: the hitbox follows the nearest quarter turn
+            q = int(round(self.ang / 90.0)) % 4
+            b = self.base
+            w, h = (b.h, b.w) if q % 2 else (b.w, b.h)
+            self.kind = rotated_kind(self.base_kind, q)
+            r = pygame.Rect(0, 0, w, h)
+            r.center = (b.centerx + int(round(ox)), b.centery + int(round(oy)))
+            self.rect = r
+        if self.scale != 1.0:          # grow / shrink trigger: the hitbox grows / shrinks
+            k = self.scale             # with the picture, around the middle of its cell
+            cx = self.col * B + B / 2 + ox
+            cy = FLOOR - (self.row + 1) * B + B / 2 + oy
+            r = self.rect
+            self.rect = pygame.Rect(int(round(cx + (r.x - cx) * k)),
+                                    int(round(cy + (r.y - cy) * k)),
+                                    max(1, int(round(r.w * k))), max(1, int(round(r.h * k))))
 
     def turn(self, dang, px, py):
         """Rotate this object by dang degrees (counter-clockwise) around (px, py)."""
@@ -1053,7 +1061,8 @@ class Level:
                                               FLOOR - self.ceil_y)
 
         trig = sorted(self.triggers, key=lambda t: (t[0], t[1]))
-        self.move_groups = {c["group"] for _, _, c in trig if c["type"] in ("move", "rotate")}
+        self.move_groups = {c["group"] for _, _, c in trig
+                            if c["type"] in ("move", "rotate", "scale")}
         first = {}
         for _, _, c in trig:
             if c["type"] == "reveal" or (c["type"] == "count" and c.get("then") != "run"):
@@ -1167,9 +1176,9 @@ class Level:
             for o in objs:
                 if isinstance(o, Obj):
                     o.ang = 0.0
+                o.scale = 1.0
                 o.shift(0.0, 0.0)
                 o.hidden = hid
-                o.scale = 1.0
         self.moves = []
         self.turns = []          # running rotate triggers
         self.scales = []         # running grow / shrink triggers
@@ -1219,9 +1228,11 @@ class Level:
         return (min(xs) + max(xs)) / 2.0, (min(ys) + max(ys)) / 2.0
 
     def scalable(self, o):
-        """Grow / shrink triggers change text and decoration (background / foreground)
-        only - blocks you can touch keep their size (and their hitboxes)."""
-        return isinstance(o, TextObj) or id(o) in self.deco_ids
+        """Grow / shrink triggers change everything in the group - blocks, spikes,
+        slopes, pads, orbs and coins (their hitboxes too), decoration and text - but not
+        portals, which work over their whole column."""
+        return isinstance(o, TextObj) or not (o.kind in ("grav", "speed", "checkpoint")
+                                              or o.kind in DUAL_PORTALS)
 
     def _scale_group(self, g, size, center):
         """Set a group's size (1 = normal): its text and decoration grow / shrink, and
@@ -1233,9 +1244,9 @@ class Level:
                 continue
             ox = o.col * B + B / 2 + o.ox
             oy = FLOOR - (o.row + 1) * B + B / 2 + o.oy
+            o.scale = size
             o.shift(o.ox + (ox - center[0]) * (ratio - 1),
                     o.oy + (oy - center[1]) * (ratio - 1))
-            o.scale = size
         self.group_scale[g] = size
 
     def _turn_group(self, g, dang, center):
@@ -5081,8 +5092,8 @@ TOOL_HELP = {
     "trig:rotate": "Rotate trigger - spins a group (around itself or another group)",
     "trig:count": "Count trigger - adds to a counter; at the target it reveals / hides a group",
     "trig:camera": "Camera trigger - zooms in or out (0.1 - 2) and / or shifts the view",
-    "trig:scale": "Grow / shrink trigger - makes a group's text and decoration bigger or "
-                  "smaller  (blocks you can touch keep their size and hitboxes)",
+    "trig:scale": "Grow / shrink trigger - makes everything in a group bigger or smaller  "
+                  "(hitboxes too; portals keep their size)",
     "pad": "Yellow pad - bounces you up", "dpad": "Blue pad - slams you down",
     "ppad": "Pink pad - a weaker jump pad", "rpad": "Red pad - a stronger jump pad",
     "gpad": "Gravity pad - flips gravity and sends you to the other side",
@@ -11960,7 +11971,7 @@ class Game:
             if o.kind in ("grav", "speed") or o.kind in DUAL_PORTALS:
                 self.draw_small_portal(o, z, pt)
                 return
-            img = self.obj_sprite(o, layer, acc, z * (o.scale if layer != "main" else 1.0))
+            img = self.obj_sprite(o, layer, acc, z * o.scale)
             cx, cy = pt(o.col * B + o.ox + B / 2, FLOOR - (o.row + 1) * B + o.oy + B / 2)
             s.blit(img, img.get_rect(center=(cx, cy)))
             if self.show_hitboxes and layer == "main" and o.kind != "block":
@@ -12120,10 +12131,18 @@ class Game:
         s = self.screen
         sx = o.col * B + o.ox - cam
         sy = int(FLOOR - (o.row + 1) * B + o.oy + self.camy)
-        if (layer != "main" and getattr(o, "scale", 1.0) != 1.0
-                and not getattr(self, "_stamping", False)):     # grown / shrunk
-            img = self.obj_sprite(o, layer, acc, o.scale)
+        if (getattr(o, "scale", 1.0) != 1.0 and not getattr(self, "_stamping", False)
+                and o.kind not in ("grav", "speed") and o.kind not in DUAL_PORTALS):
+            img = self.obj_sprite(o, layer, acc, o.scale)          # grown / shrunk
             s.blit(img, img.get_rect(center=(int(sx + B / 2), int(sy + B / 2))))
+            if self.show_hitboxes and layer == "main" and o.kind != "block":
+                r = o.rect.move(-int(cam), int(self.camy))
+                shape = ("poly", ramp_points(o.kind, r.x, r.y, r.w, r.h)) \
+                    if o.kind in RAMPS else ("rect", r)
+                if self.state == "play":
+                    self.hitbox_queue.append(((255, 60, 60),) + shape)
+                else:
+                    self.draw_hitbox(((255, 60, 60),) + shape)
             return
         k = o.kind if not o.ang else o.base_kind      # (rotated: drawn turned, below)
         # an invisible object: pads / orbs with their flag, blocks / spikes / slopes with
