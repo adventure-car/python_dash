@@ -55,8 +55,9 @@ Uploading your levels
   MY ONLINE LEVELS (on the BUILD LEVELS screen, with a server) lists your levels that are
   online.  Change one's name or description, replace the level with a newer version of
   it, pick a song from the repo's music folder, or ask for a difficulty - AXO or
-  AugmentedMagic check every change first.  Your levels that became main levels are
-  listed too (MAIN LEVEL) and can be updated the same way.
+  AugmentedMagic check every change first.
+  MY MAIN LEVELS is the same, for your levels that became main levels (their
+  difficulty is set by AXO / AugmentedMagic).
   Versions: an approved level is v1.0; a new version of the level itself adds 0.1 (or,
   marked as a major update, goes to the next whole number: v1.4 -> v2.0).  Name,
   description and song changes keep the version.  When a level you downloaded has a
@@ -7415,6 +7416,7 @@ class Game:
         self.update_prompt = None                 # "There's an update - download it?"
         self.online_seen = None                   # (Ranks tab: online list status shown)
         self.my_online = {"status": "idle"}       # MY ONLINE LEVELS (from the server)
+        self.my_kind = "online"                   # ... or MY MAIN LEVELS ("main")
         self.my_online_shown = None
         self.olform = None                        # the form for changing one of them
         self.update_ok = None                     # (answered "play mine" for this file)
@@ -8857,6 +8859,11 @@ class Game:
                                      "description or the level, or ask for a difficulty",
                               "tag": "ONLINE", "col": (255, 200, 90), "modes": [],
                               "best": None})
+                items.append({"type": "mymain", "name": "MY MAIN LEVELS",
+                              "sub": "Your levels that are main levels: send a new version, "
+                                     "or change their name, description or song",
+                              "tag": "MAIN", "col": (255, 230, 120), "modes": [],
+                              "best": None})
             for d in self.custom:
                 items.append({"type": "custom", "data": d, "name": d.name, "path": d.path,
                               "sub": d.description or "%d objects" % d.object_count(),
@@ -9062,9 +9069,14 @@ class Game:
         run_bg(send)
 
     # ---- MY ONLINE LEVELS: change a level of yours that's online -------------------
-    def go_myonline(self):
+    def go_myonline(self, kind=None):
+        """MY ONLINE LEVELS (kind "online") or MY MAIN LEVELS (kind "main") - the same
+        screen, listing your levels in levels/ or in main_levels/.  No kind: the same
+        one as last time (refreshing it)."""
+        if kind:
+            self.my_kind = kind
         if not self.server_user:
-            self.say("Sign in first to see your online levels")
+            self.say("Sign in first to see your %s levels" % self.my_kind)
             return
         self.my_online = {"status": "loading"}
         out, token = self.my_online, self.server_user["token"]
@@ -9083,26 +9095,31 @@ class Game:
         o = self.my_online
         self.my_online_shown = (id(o), o.get("status"))
         st = o.get("status")
-        if st != "ok" or not o.get("levels"):
+        main = self.my_kind == "main"
+        levels = [lv for lv in o.get("levels") or [] if bool(lv.get("main")) == main]
+        if st != "ok" or not levels:
+            none = (("None of your levels are main levels yet",
+                     "AXO or AugmentedMagic can make an online level of yours a main level")
+                    if main else ("You don't have any levels online yet",
+                                  "Upload one with U on the BUILD LEVELS screen"))
             msg = {"loading": ("Asking the server for your levels...", ""),
                    "error": (o.get("err", "Couldn't get your levels"), "R: try again"),
-                   "ok": ("You don't have any levels online yet",
-                          "Upload one with U on the BUILD LEVELS screen")}.get(st, ("", ""))
+                   "ok": none}.get(st, ("", ""))
             self.set_list("myonline", [{"type": "online_msg", "name": msg[0], "sub": msg[1],
                                         "tag": "", "col": (150, 160, 200), "modes": [],
                                         "best": None}])
             return
         items = []
-        for lv in o["levels"]:
+        for lv in levels:
             rating = lv.get("rating") or "UNRATED"
             sub = "v%s  -  %s" % (lv.get("version", "1.0"),
                                   lv.get("description") or "no description")
             if lv.get("pending"):
                 sub = "v%s  -  your change is waiting for review" % lv.get("version", "1.0")
-            if lv.get("main"):                      # one of your levels is a main level
+            if main:                                # (its difficulty is set by the admins)
                 items.append({"type": "my_online", "info": lv, "name": lv["name"],
-                              "sub": "MAIN LEVEL  -  " + sub, "tag": "MAIN LEVEL",
-                              "col": (255, 210, 90), "modes": [], "best": None})
+                              "sub": sub, "tag": "MAIN LEVEL", "col": (255, 210, 90),
+                              "modes": [], "best": None})
                 continue
             items.append({"type": "my_online", "info": lv, "name": lv["name"], "sub": sub,
                           "tag": rating, "col": DIFF_COLOR.get(rating, (150, 155, 185)),
@@ -9263,7 +9280,8 @@ class Game:
         f = self.olform
         info = f["info"]
         self.draw_menu_bg()
-        t = self.big.render("CHANGE A LEVEL", True, (255, 255, 255))
+        t = self.big.render("CHANGE A MAIN LEVEL" if self.olform["info"].get("main")
+                            else "CHANGE A LEVEL", True, (255, 255, 255))
         s.blit(t, (W // 2 - t.get_width() // 2, 4))
         box, rows, send_r, back_r = self.ol_geom()
         rating = info.get("rating") or "UNRATED"
@@ -9428,7 +9446,9 @@ class Game:
         elif t == "templates":
             self.go_mylevels("templates")
         elif t == "myonline":
-            self.go_myonline()
+            self.go_myonline("online")
+        elif t == "mymain":
+            self.go_myonline("main")
         elif t == "my_online":
             self.open_olform(it["info"])
         elif t == "custom":
@@ -9446,7 +9466,7 @@ class Game:
         elif self.state == "admin":
             self.go_home()
         elif self.state == "myonline":
-            self.go_mylevels("list", 2)
+            self.go_mylevels("list", 3 if self.my_kind == "main" else 2)
         else:
             self.go_home()
 
@@ -10843,9 +10863,14 @@ class Game:
             self.draw_msetup()
             return
         if st == "myonline":
-            self.draw_list("MY ONLINE LEVELS", "your levels that are online now - every "
-                           "change is checked by AXO or AugmentedMagic first",
-                           "ENTER / click: view and change   R: refresh   ESC: back")
+            if self.my_kind == "main":
+                self.draw_list("MY MAIN LEVELS", "your levels that are main levels - every "
+                               "change is checked by AXO or AugmentedMagic first",
+                               "ENTER / click: view and change   R: refresh   ESC: back")
+            else:
+                self.draw_list("MY ONLINE LEVELS", "your levels that are online now - every "
+                               "change is checked by AXO or AugmentedMagic first",
+                               "ENTER / click: view and change   R: refresh   ESC: back")
             return
         if st == "olform":
             self.draw_olform()
