@@ -128,7 +128,10 @@ Level editor
   part (any columns and rows) its own background, like WATER SURFACE.
   The palette has tabs:  OBJECTS  SLOPES  PADS  ORBS  CLICK PADS  UPSIDE PADS  CLICK ORBS
                          PORTALS  SPEED  TRIGGERS (move, reveal, lights, particle,
-                         pulse, rotate, count, camera: zoom in / shift the view)
+                         pulse, rotate, count, camera: zoom 0.1-2 / shift the view,
+                         grow: make a group's text and decoration bigger / smaller)
+  Text boxes: UP/DOWN sets the size (0.5-4x), TAB puts it in front of the player
+  (the foreground layer has a TEXT tool too).
   (every pad and orb has an invisible "I-" version)
   (TAB / Shift+TAB)
   Left click / drag   place            Right click / drag  erase
@@ -219,7 +222,7 @@ def net_request(method, url, data=None, headers=None, timeout=15):
 # --------------------------------------------------------------------------
 # Constants
 # --------------------------------------------------------------------------
-GAME_VERSION = "0.9.5"      # shown on the home screen, the pause menu and the launcher
+GAME_VERSION = "0.9.6"      # shown on the home screen, the pause menu and the launcher
 MAX_COINS = 5               # coins one level can have (more are left out when it loads)
 W, H = 960, 540
 FPS = 60
@@ -483,13 +486,14 @@ class Obj:
     `group` (0 = none) lets move / reveal triggers act on it; ox/oy is how far a
     move trigger has pushed it (pixels) and `hidden` is set by reveal triggers."""
     __slots__ = ("kind", "col", "row", "flip", "up", "val", "rect", "base", "group",
-                 "ox", "oy", "hidden", "color", "ang", "base_kind")
+                 "ox", "oy", "hidden", "color", "ang", "base_kind", "scale")
 
     def __init__(self, kind, col, row=0, flip=False, up=False, val=1.0, group=0, color=0):
         self.kind, self.col, self.row, self.flip, self.up = kind, col, row, flip, up
         self.val = val
         self.group = group
         self.color = color          # colour slot: 0 = auto, 1-10 = the level's palette
+        self.scale = 1.0            # grow / shrink triggers (decoration layers only)
         self.ox = self.oy = 0.0
         self.ang = 0.0              # degrees, set by rotate triggers (counter-clockwise)
         self.base_kind = kind
@@ -569,14 +573,28 @@ def rotated_kind(kind, quarter_turns):
     return size + "_" + d
 
 
+TEXT_SIZES = (0.5, 4.0)     # smallest / biggest text size (1 = normal)
+
+
+def text_parts(v):
+    """A level file's text entry (text, group[, size[, front]]) -> all four."""
+    size = float(v[2]) if len(v) > 2 else 1.0
+    return v[0], v[1], max(TEXT_SIZES[0], min(TEXT_SIZES[1], size)), \
+        bool(v[3]) if len(v) > 3 else False
+
+
 class TextObj:
     """A text box.  Never collides; can be moved / revealed through its group."""
-    __slots__ = ("col", "row", "text", "group", "ox", "oy", "hidden")
+    __slots__ = ("col", "row", "text", "group", "ox", "oy", "hidden", "size", "front",
+                 "scale")
 
-    def __init__(self, col, row, text, group=0):
+    def __init__(self, col, row, text, group=0, size=1.0, front=False):
         self.col, self.row, self.text, self.group = col, row, text, group
         self.ox = self.oy = 0.0
         self.hidden = False
+        self.size = size            # its size (1 = normal) - set in the editor
+        self.front = front          # drawn in front of the player (foreground)
+        self.scale = 1.0            # grow / shrink triggers (on top of size)
 
     def shift(self, ox, oy):
         self.ox, self.oy = ox, oy
@@ -788,8 +806,12 @@ def _clean_trigger(j):
                 "degrees": round(num("degrees", 90, -3600, 3600), 2),
                 "center": int(num("center", 0, 0, GROUP_MAX)),
                 "time": round(num("time", 0.5, 0, 10), 2), "ease": bool(j.get("ease", True))}
+    if t == "scale":
+        return {"type": "scale", "group": int(num("group", 1, 1, GROUP_MAX)),
+                "size": round(num("size", 2.0, 0.1, 5.0), 2),
+                "time": round(num("time", 0.5, 0, 10), 2), "ease": bool(j.get("ease", True))}
     if t == "camera":
-        return {"type": "camera", "zoom": round(num("zoom", 1.0, 1.0, 2.0), 2),
+        return {"type": "camera", "zoom": round(num("zoom", 1.0, 0.1, 2.0), 2),
                 "dx": round(num("dx", 0, -10, 10), 2), "dy": round(num("dy", 0, -6, 6), 2),
                 "time": round(num("time", 0.5, 0, 10), 2), "ease": bool(j.get("ease", True))}
     if t == "count":
@@ -820,7 +842,8 @@ def default_trigger(tool, group):
         return clean_trigger({"type": "move", "group": g, "dx": 0, "dy": 2, "time": 0.5})
     if tool == "trig:reveal":
         return clean_trigger({"type": "reveal", "group": g, "show": True})
-    if tool in ("trig:particle", "trig:pulse", "trig:rotate", "trig:count", "trig:camera"):
+    if tool in ("trig:particle", "trig:pulse", "trig:rotate", "trig:count", "trig:camera",
+                "trig:scale"):
         return clean_trigger({"type": tool[5:], "group": g})
     return clean_trigger({"type": "light", "effect": tool.split(":")[1], "radius": 3,
                           "time": 0.5})
@@ -987,8 +1010,8 @@ class Level:
     def speed(self, col, val):
         self._add(Obj("speed", col, 0, val=val))
 
-    def text(self, col, row, text, group=0):
-        self.texts.append(TextObj(col, row, text, group))
+    def text(self, col, row, text, group=0, size=1.0, front=False):
+        self.texts.append(TextObj(col, row, text, group, size, front))
 
     def trigger(self, col, row=ROWS - 1, **cfg):
         c = clean_trigger(cfg)
@@ -1056,6 +1079,7 @@ class Level:
         self.bg_dyn = []
         self.fg_cols = defaultdict(list)
         self.fg_dyn = []
+        self.deco_ids = {id(o) for o in self.bg_objs + self.fg_objs}   # (grow / shrink)
         for o in self.objs:
             if o.group:
                 self.groups[o.group].append(o)
@@ -1145,8 +1169,11 @@ class Level:
                     o.ang = 0.0
                 o.shift(0.0, 0.0)
                 o.hidden = hid
+                o.scale = 1.0
         self.moves = []
         self.turns = []          # running rotate triggers
+        self.scales = []         # running grow / shrink triggers
+        self.group_scale = {}    # group -> its size now (grow / shrink triggers)
         self.light = Light()
         self.counters = defaultdict(int)     # count triggers: item id -> count
         self.emitters = []       # running particle triggers: [x, y, cfg, frames left]
@@ -1190,6 +1217,26 @@ class Level:
         if not xs:
             return None
         return (min(xs) + max(xs)) / 2.0, (min(ys) + max(ys)) / 2.0
+
+    def scalable(self, o):
+        """Grow / shrink triggers change text and decoration (background / foreground)
+        only - blocks you can touch keep their size (and their hitboxes)."""
+        return isinstance(o, TextObj) or id(o) in self.deco_ids
+
+    def _scale_group(self, g, size, center):
+        """Set a group's size (1 = normal): its text and decoration grow / shrink, and
+        spread out from / gather in toward `center`."""
+        cur = self.group_scale.get(g, 1.0)
+        ratio = size / cur if cur else 1.0
+        for o in self.groups.get(g, ()):
+            if not self.scalable(o):
+                continue
+            ox = o.col * B + B / 2 + o.ox
+            oy = FLOOR - (o.row + 1) * B + B / 2 + o.oy
+            o.shift(o.ox + (ox - center[0]) * (ratio - 1),
+                    o.oy + (oy - center[1]) * (ratio - 1))
+            o.scale = size
+        self.group_scale[g] = size
 
     def _turn_group(self, g, dang, center):
         piv = center if isinstance(center, tuple) else self.group_center(center)
@@ -1238,6 +1285,18 @@ class Level:
                 self.count(cfg, instant)
         elif t == "light":
             self.light.trigger(cfg, instant)
+        elif t == "scale":
+            g = cfg["group"]
+            center = self.group_center(g)
+            if center is None:
+                return
+            n = int(round(cfg["time"] * FPS))
+            if instant or n <= 0:
+                self._scale_group(g, cfg["size"], center)
+            else:
+                self.scales = [m for m in self.scales if m[0] != g]   # (the newest wins)
+                self.scales.append([g, self.group_scale.get(g, 1.0), cfg["size"], n, 0,
+                                    cfg["ease"], center])
         elif t == "camera":
             to = (cfg["zoom"], cfg["dx"], cfg["dy"])
             n = int(round(cfg["time"] * FPS))
@@ -1331,6 +1390,16 @@ class Level:
                 if m[4] < n:
                     keep.append(m)
             self.moves = keep
+        if self.scales:
+            keep = []
+            for m in self.scales:
+                g, a, b, n, done, smooth, center = m
+                u = (done + 1) / n
+                self._scale_group(g, a + (b - a) * (ease(u) if smooth else u), center)
+                m[4] = done + 1
+                if m[4] < n:
+                    keep.append(m)
+            self.scales = keep
         if self.turns:
             keep = []
             for m in self.turns:
@@ -1526,7 +1595,7 @@ class LevelData:
         self.zones = []      # background areas: [c0, r0, c1, r1, theme] (their own theme)
         self.start_pos = None   # (col, row) the player starts at (None = the usual spot)
         self.palette = list(DEFAULT_PALETTE)   # colour slots 1-10 (editable)
-        self.texts = {}      # (col,row) -> (text, group)
+        self.texts = {}      # (col,row) -> (text, group, size, front)
         self.triggers = {}   # (col,row) -> settings dict (see clean_trigger)
         self.gravs = {}      # col -> up (True = flips gravity upward)
         self.portals = {}    # col -> mode
@@ -1621,8 +1690,9 @@ class LevelData:
         lv.portal_rows = self.live_portal_rows()
         lv.portal_look = {k: v for k, v in self.portal_looks.items()
                           if k in self.portal_keys()}
-        for (c, r), (text, grp) in self.texts.items():
-            lv.text(c, r, text, grp)
+        for (c, r), v in self.texts.items():
+            text, grp, size, front = text_parts(v)
+            lv.text(c, r, text, grp, size, front)
         for (c, r), cfg in self.triggers.items():
             lv.triggers.append((c, r, dict(cfg)))
         for c, up in self.gravs.items():
@@ -1667,7 +1737,11 @@ class LevelData:
         if [tuple(p) for p in self.palette] != DEFAULT_PALETTE:
             j["palette"] = [list(p) for p in self.palette]
         if self.texts:
-            j["texts"] = [[c, r, t, g] for (c, r), (t, g) in sorted(self.texts.items())]
+            j["texts"] = []
+            for (c, r), v in sorted(self.texts.items()):
+                t, g, size, front = text_parts(v)
+                j["texts"].append([c, r, t, g] + ([size, front] if front else
+                                                  [size] if size != 1.0 else []))
         if self.triggers:
             j["triggers"] = [[c, r, cfg] for (c, r), cfg in sorted(self.triggers.items())]
         if self.music:                        # (just its name: songs never go inside
@@ -1747,7 +1821,12 @@ class LevelData:
             except (TypeError, ValueError, IndexError):
                 continue
             if 0 <= r < EDIT_ROWS and 0 <= c < MAX_COLS and t:
-                d.texts[(c, r)] = (t[:TEXT_MAX], max(0, min(GROUP_MAX, g)))
+                try:
+                    size = float(item[4]) if len(item) > 4 else 1.0
+                except (TypeError, ValueError):
+                    size = 1.0
+                d.texts[(c, r)] = text_parts((t[:TEXT_MAX], max(0, min(GROUP_MAX, g)), size,
+                                              len(item) > 5 and bool(item[5])))
         for item in j.get("triggers") or []:
             try:
                 c, r, cfg = int(item[0]), int(item[1]), clean_trigger(item[2])
@@ -1799,7 +1878,7 @@ def level_to_data(level, name):
     d.portal_rows = dict(getattr(level, "portal_rows", {}))
     d.palette = list(level.palette)
     for t in level.texts:
-        d.texts[(t.col, t.row)] = (t.text, t.group)
+        d.texts[(t.col, t.row)] = (t.text, t.group, t.size, t.front)
     for c, r, cfg in level.triggers:
         d.triggers[(c, r)] = dict(cfg)
     for mode, col in level.sections[1:]:
@@ -4964,7 +5043,7 @@ TAB_DEFS = {
                        ("light:open_circle", "OPEN")],
                       [("trig:particle", "PARTICLE"), ("trig:pulse", "PULSE"),
                        ("trig:rotate", "ROTATE"), ("trig:count", "COUNT"),
-                       ("trig:camera", "CAMERA")]]),
+                       ("trig:camera", "CAMERA"), ("trig:scale", "GROW")]]),
     ],
     "bg": [
         ("BACKGROUND", [[("block", "BLOCK"), ("spike", "SPIKE ^"), ("spike_d", "SPIKE v"),
@@ -4973,7 +5052,8 @@ TAB_DEFS = {
     ],
     "fg": [
         ("FOREGROUND", [[("block", "BLOCK"), ("spike", "SPIKE ^"), ("spike_d", "SPIKE v"),
-                         ("spike_l", "SPIKE <"), ("spike_r", "SPIKE >")], []]),
+                         ("spike_l", "SPIKE <"), ("spike_r", "SPIKE >"), ("text", "TEXT")],
+                        []]),
         ("FG SLOPES", SLOPE_ROWS),
     ],
 }
@@ -4983,7 +5063,7 @@ TOOL_HELP = {
     "portal:miniwave": "Mini wave portal: a smaller wave that moves twice as steeply",
     "ramp_tl": "Ramp: top-left half", "ramp_tr": "Ramp: top-right half",
     "ramp_bl": "Ramp: bottom-left half (downhill)", "ramp_br": "Ramp: bottom-right half (uphill)",
-    "coin": "Coin - collect them all in normal mode", "text": "Text box - click to type",
+    "coin": "Coin - collect them all in normal mode", "text": "Text box - click to type  (in the box: UP/DOWN size, TAB in front / behind)",
     "trig:move": "Move trigger - moves a group when you pass it",
     "trig:reveal": "Reveal trigger - makes a group appear (or disappear)",
     "light:flicker_on": "Light trigger - lights flicker back on",
@@ -5000,7 +5080,9 @@ TOOL_HELP = {
     "trig:pulse": "Pulse trigger - flashes the screen, or a group, a colour",
     "trig:rotate": "Rotate trigger - spins a group (around itself or another group)",
     "trig:count": "Count trigger - adds to a counter; at the target it reveals / hides a group",
-    "trig:camera": "Camera trigger - zooms in and / or shifts the view (0.5 time = smooth)",
+    "trig:camera": "Camera trigger - zooms in or out (0.1 - 2) and / or shifts the view",
+    "trig:scale": "Grow / shrink trigger - makes a group's text and decoration bigger or "
+                  "smaller  (blocks you can touch keep their size and hitboxes)",
     "pad": "Yellow pad - bounces you up", "dpad": "Blue pad - slams you down",
     "ppad": "Pink pad - a weaker jump pad", "rpad": "Red pad - a stronger jump pad",
     "gpad": "Gravity pad - flips gravity and sends you to the other side",
@@ -5067,11 +5149,11 @@ GHOST_BASE = {"i" + k: k for k in PADS + ORBS}     # invisible tool -> the visib
 PORTAL_MIN_COL = 4
 TRIG_COLOR = {"move": (110, 255, 160), "reveal": (255, 150, 255), "light": (255, 235, 120),
               "particle": (255, 170, 90), "pulse": (255, 110, 170), "rotate": (120, 200, 255),
-              "count": (200, 255, 120), "camera": (180, 220, 255)}
+              "count": (200, 255, 120), "camera": (180, 220, 255), "scale": (255, 200, 120)}
 TRIG_TITLE = {"move": "Move trigger", "reveal": "Reveal trigger", "light": "Light trigger",
               "particle": "Particle trigger", "pulse": "Pulse trigger",
               "rotate": "Rotate trigger", "count": "Count trigger",
-              "camera": "Camera trigger"}
+              "camera": "Camera trigger", "scale": "Grow / shrink trigger"}
 
 TOP_BUTTONS = {            # name -> rect (top bar)
     "back": pygame.Rect(6, 5, 54, 30),
@@ -5186,8 +5268,14 @@ def _trigger_fields(cfg):
                 ("center", "Around group (0 = its own middle)", "int", (0, GROUP_MAX, 1)),
                 ("time", "Time (seconds)", "float", (0, 10, 0.1)),
                 ("ease", "Easing", "choice", [(True, "Smooth"), (False, "Linear")])]
+    if t == "scale":
+        return [("group", "Group", "int", (1, GROUP_MAX, 1)),
+                ("size", "Size (1 = normal, 2 = double, 0.5 = half)", "float", (0.1, 5, 0.1)),
+                ("time", "Time (seconds)", "float", (0, 10, 0.1)),
+                ("ease", "Easing", "choice", [(True, "Smooth"), (False, "Linear")])]
     if t == "camera":
-        return [("zoom", "Zoom (1 = normal, 2 = twice as close)", "float", (1.0, 2.0, 0.1)),
+        return [("zoom", "Zoom (1 = normal, 2 = closer, 0.5 = further)", "float",
+                 (0.1, 2.0, 0.1)),
                 ("dx", "Shift view X (blocks, + = ahead)", "float", (-10, 10, 0.5)),
                 ("dy", "Shift view Y (blocks, + = up)", "float", (-6, 6, 0.5)),
                 ("time", "Time (seconds)", "float", (0, 10, 0.1)),
@@ -5265,6 +5353,7 @@ class Editor:
         self.leave_armed = 0
         self.modal = None            # None | save | rename | desc | text | group | music | props
         self.modal_text = ""
+        self.modal_size, self.modal_front = 1.0, False   # text box: size, in front
         self.modal_cell = None
         self.form = None             # trigger settings being edited
         self.sel = None              # selection (c0, r0, c1, r1), inclusive
@@ -5384,6 +5473,8 @@ class Editor:
         elif tool == "text":
             old = d.texts.get((col, row))
             self.open_modal("text", old[0] if old else "", (col, row))
+            _, _, self.modal_size, self.modal_front = text_parts(old) if old else \
+                ("", 0, 1.0, self.layer == "fg")     # (foreground layer: in front)
         elif tool.startswith("trig:") or tool.startswith("light:"):
             if (col, row) not in d.triggers:
                 d.triggers[(col, row)] = default_trigger(tool, self.group)
@@ -5464,6 +5555,8 @@ class Editor:
             k = self.covering(self.deco(), col, row)
             if k:
                 self.deco().pop(k, None)
+            elif self.layer == "fg" and text_parts(d.texts.get((col, row), ("", 0)))[3]:
+                del d.texts[(col, row)]             # (text in front of the player)
             return
         if (col, row) in d.triggers:
             del d.triggers[(col, row)]
@@ -5524,6 +5617,9 @@ class Editor:
         if self.layer in DECO_LAYERS:
             out += [(self.layer, c, r, v) for (c, r), v in self.deco().items()
                     if self.in_sel(c, r)]
+            if self.layer == "fg":                  # text in front of the player
+                out += [("text", c, r, v) for (c, r), v in d.texts.items()
+                        if self.in_sel(c, r) and text_parts(v)[3]]
             return out
         out += [("cell", c, r, v) for (c, r), v in d.cells.items() if self.in_sel(c, r)]
         out += [("text", c, r, v) for (c, r), v in d.texts.items() if self.in_sel(c, r)]
@@ -5701,7 +5797,7 @@ class Editor:
             elif kind in DECO_LAYERS:
                 self.deco(kind)[(c, r)] = (v[0], v[1], g, v[3])
             else:
-                d.texts[(c, r)] = (v[0], g)
+                d.texts[(c, r)] = (v[0], g) + tuple(text_parts(v)[2:])
         self.dirty = True
         self.say("%d objects %s" % (len(items), "put in group %d" % g if g
                                      else "removed from their groups"))
@@ -6208,6 +6304,11 @@ class Editor:
         cmd = e.mod & (pygame.KMOD_CTRL | pygame.KMOD_META)
         if e.key == pygame.K_ESCAPE:
             self.modal = None
+        elif self.modal == "text" and e.key in (pygame.K_UP, pygame.K_DOWN):   # text size
+            step = 0.25 if e.key == pygame.K_UP else -0.25
+            self.modal_size = max(TEXT_SIZES[0], min(TEXT_SIZES[1], self.modal_size + step))
+        elif self.modal == "text" and e.key == pygame.K_TAB:     # in front / behind
+            self.modal_front = not self.modal_front
         elif cmd and e.key == pygame.K_v:          # paste text (e.g. a song's path)
             self.modal_text += self.game.clipboard_text()
             self.modal_text = self.modal_text[:TEXT_MAX]
@@ -6222,7 +6323,8 @@ class Editor:
             elif kind == "text":
                 self.push_undo()
                 if text:
-                    self.data.texts[self.modal_cell] = (text, self.group)
+                    self.data.texts[self.modal_cell] = (text, self.group, self.modal_size,
+                                                        self.modal_front)
                 else:
                     self.data.texts.pop(self.modal_cell, None)
                 self.modal = None
@@ -6673,6 +6775,9 @@ class Editor:
             elif sub == "count":
                 t = self.game.micro.render("+1", True, colr)
                 s.blit(t, (cx - t.get_width() // 2, cy - t.get_height() // 2))
+            elif sub == "scale":                          # a small and a big square
+                pygame.draw.rect(s, colr, (cx - 7, cy + 1, 5, 5), 1)
+                pygame.draw.rect(s, colr, (cx - 1, cy - 7, 9, 9), 2)
             elif sub == "camera":                         # a little camera
                 pygame.draw.rect(s, colr, (cx - 7, cy - 4, 11, 9), 2)
                 pygame.draw.polygon(s, colr, [(cx + 4, cy), (cx + 8, cy - 4), (cx + 8, cy + 4)])
@@ -6781,6 +6886,18 @@ class Editor:
     def visible_rows(self):
         return (int(self.camy // B) - 1, int((FLOOR - CEIL + self.camy) // B) + 1)
 
+    def draw_texts(self, front, cam, lo, hi, rlo, rhi):
+        """The text boxes behind the player (front=False) or in front of it."""
+        g = self.game
+        for (c, r), v in self.data.texts.items():
+            text, grp, size, fr = text_parts(v)
+            if fr == front and lo - 6 <= c <= hi + 6 and rlo <= r <= rhi:
+                g.draw_text_obj(TextObj(c, r, text, size=size), cam)
+                draw_dashed_rect(g.screen, pygame.Rect(int(c * B - cam), int(self.row_y(r)),
+                                                      B, B), (255, 200, 120) if fr else
+                                 (200, 200, 255), 3, 3, 1)
+                self.draw_group_tag(grp, c * B - cam, self.row_y(r))
+
     def draw_layer(self, which, cam, acc, lo, hi):
         g = self.game
         d = self.data
@@ -6792,6 +6909,8 @@ class Editor:
                     g.draw_obj(Obj(kind, c, r, flip=flip, color=colr), cam, acc, layer=which)
                     if self.layer == which:
                         self.draw_group_tag(grp, c * B - cam, self.row_y(r))
+            if which == "fg":                       # text in front of the player
+                self.draw_texts(True, cam, lo, hi, rlo, rhi)
             return
         for (c, r), (kind, flip, grp, colr) in d.cells.items():
             if lo <= c <= hi and rlo <= r <= rhi:
@@ -6806,12 +6925,7 @@ class Editor:
         for c, mode in d.portals.items():
             if lo <= c <= hi:
                 g.draw_mode_portal(mode, c * B - cam, CEIL + 36, c)
-        for (c, r), (text, grp) in d.texts.items():
-            if lo - 6 <= c <= hi + 6 and rlo <= r <= rhi:
-                g.draw_text_obj(TextObj(c, r, text), cam)
-                draw_dashed_rect(g.screen, pygame.Rect(int(c * B - cam), int(self.row_y(r)),
-                                                      B, B), (200, 200, 255), 3, 3, 1)
-                self.draw_group_tag(grp, c * B - cam, self.row_y(r))
+        self.draw_texts(False, cam, lo, hi, rlo, rhi)
         for (c, r), cfg in d.triggers.items():       # (a box can reach into the view)
             if (lo - cfg.get("box_w", 0) <= c <= hi
                     and rlo - (cfg.get("box_h", 1) if cfg.get("box_w") else 0) <= r <= rhi):
@@ -6944,7 +7058,7 @@ class Editor:
                             g.draw_obj(Obj(v[0], c, rr, flip=v[1], color=v[3]), cam, acc,
                                        layer=kind if kind in DECO_LAYERS else "main")
                         elif kind == "text":
-                            g.draw_text_obj(TextObj(c, rr, v[0]), cam)
+                            g.draw_text_obj(TextObj(c, rr, v[0], size=text_parts(v)[2]), cam)
                         elif kind == "trig":
                             self.draw_trigger(c, rr, v, cam)
                         elif kind == "grav":
@@ -7119,10 +7233,15 @@ class Editor:
         g = self.game
         s = g.screen
         self.draw_veil()
-        box = pygame.Rect(0, 0, 520, 150)
+        box = pygame.Rect(0, 0, 520, 186 if self.modal == "text" else 150)
         box.center = (W // 2, H // 2)
         pygame.draw.rect(s, (20, 24, 50), box, border_radius=12)
         pygame.draw.rect(s, (255, 230, 90), box, 3, border_radius=12)
+        if self.modal == "text":                  # size + in front / behind the player
+            opt = "Size: %gx  (UP/DOWN)      %s  (TAB)" % (
+                self.modal_size, "In FRONT of the player" if self.modal_front
+                else "Behind the player")
+            s.blit(g.small.render(opt, True, (255, 230, 150)), (box.x + 24, box.y + 150))
         title = {"save": "Name your level", "rename": "Rename level",
                  "desc": "Describe your level", "text": "Text box",
                  "group": "Group for new objects (0 = none)"}[self.modal]
@@ -9340,6 +9459,7 @@ class Game:
         self.particles = []
         self.state = "play"
         first = level.sections[0][0]
+        self._sprite_cache = {}         # (zoomed-out / grown objects, drawn for this level)
         self.bg = list(VAULT_BG if level.theme == "vault" else BG[first])
         self.accent = list(VAULT_GOLD if level.theme == "vault" else ACCENT[first])
         self.input_lock = True          # ignore the key that started the level
@@ -10732,117 +10852,126 @@ class Game:
         for c0, r0, c1, r1, th in lv.theme_zones:
             area = pygame.Rect(int(c0 * B - cam), int(FLOOR - (r1 + 1) * B + camy),
                                (c1 - c0 + 1) * B, (r1 - r0 + 1) * B)
+            if lv.cam_zoom < 0.999:               # (zoomed out: where it is now)
+                area = self.zoom_rect(area, lv.cam_zoom, cam, camy)
             if area.colliderect(s.get_rect()):
                 s.set_clip(area)
                 s.fill(bg)
                 self.draw_theme(th, cam, camy, bg, area.centery)
                 s.set_clip(None)
 
-        # ceiling (every mode has one: one block above the highest object)
-        secs = self.level.sections
-        ceil_s = int(lv.ceil_y + camy)
-        if ceil_s > 0:
-            pygame.draw.rect(s, (8, 8, 20), (0, 0, W, ceil_s))
-        if ceil_s > -4:
-            pygame.draw.line(s, acc, (0, ceil_s), (W, ceil_s), 3)
+        zoomed_out = lv.cam_zoom < 0.999          # camera trigger: zoomed out
+        if zoomed_out:
+            self.draw_zoomed_out(lv.cam_zoom, cam, camy, acc)
+        else:
+            # ceiling (every mode has one: one block above the highest object)
+            secs = self.level.sections
+            ceil_s = int(lv.ceil_y + camy)
+            if ceil_s > 0:
+                pygame.draw.rect(s, (8, 8, 20), (0, 0, W, ceil_s))
+            if ceil_s > -4:
+                pygame.draw.line(s, acc, (0, ceil_s), (W, ceil_s), 3)
 
-        # rows on screen (tall levels: only draw what can be seen)
-        r_lo = int((camy - (H - FLOOR)) // B) - 2
-        r_hi = int((FLOOR + camy) // B) + 2
+            # rows on screen (tall levels: only draw what can be seen)
+            r_lo = int((camy - (H - FLOOR)) // B) - 2
+            r_hi = int((FLOOR + camy) // B) + 2
 
-        # background layer (decoration - drawn behind everything, never collides)
-        c0 = int(cam // B) - 1
-        c1 = c0 + W // B + 3
-        for c in range(c0, c1):
-            for o in lv.bg_cols.get(c, ()):
-                if not o.hidden and r_lo <= o.row <= r_hi:
+            # background layer (decoration - drawn behind everything, never collides)
+            c0 = int(cam // B) - 1
+            c1 = c0 + W // B + 3
+            for c in range(c0, c1):
+                for o in lv.bg_cols.get(c, ()):
+                    if not o.hidden and r_lo <= o.row <= r_hi:
+                        self.draw_obj(o, cam, acc, layer="bg")
+            for o in lv.bg_dyn:
+                if not o.hidden and -B < o.rect.x - cam < W + B:
                     self.draw_obj(o, cam, acc, layer="bg")
-        for o in lv.bg_dyn:
-            if not o.hidden and -B < o.rect.x - cam < W + B:
-                self.draw_obj(o, cam, acc, layer="bg")
 
-        # ground
-        floor_s = int(FLOOR + camy)
-        if floor_s < H:
-            pygame.draw.rect(s, (30, 20, 6) if lv.theme == "vault" else (8, 8, 20),
-                             (0, floor_s, W, H - floor_s))
-            pygame.draw.line(s, acc, (0, floor_s), (W, floor_s), 3)
-            goff = cam % B
-            for i in range(W // B + 2):
-                x = int(i * B - goff)
-                pygame.draw.line(s, (60, 42, 14) if lv.theme == "vault" else (22, 22, 44),
-                                 (x, floor_s + 3), (x, H), 1)
+            # ground
+            floor_s = int(FLOOR + camy)
+            if floor_s < H:
+                pygame.draw.rect(s, (30, 20, 6) if lv.theme == "vault" else (8, 8, 20),
+                                 (0, floor_s, W, H - floor_s))
+                pygame.draw.line(s, acc, (0, floor_s), (W, floor_s), 3)
+                goff = cam % B
+                for i in range(W // B + 2):
+                    x = int(i * B - goff)
+                    pygame.draw.line(s, (60, 42, 14) if lv.theme == "vault" else (22, 22, 44),
+                                     (x, floor_s + 3), (x, H), 1)
 
-        # level objects
-        for c in range(c0, c1):
-            for o in lv.cols.get(c, ()):
-                if not o.hidden and (r_lo <= o.row <= r_hi or o.kind in ("grav", "speed")
-                                     or o.kind in DUAL_PORTALS):
+            # level objects
+            for c in range(c0, c1):
+                for o in lv.cols.get(c, ()):
+                    if not o.hidden and (r_lo <= o.row <= r_hi or o.kind in ("grav", "speed")
+                                         or o.kind in DUAL_PORTALS):
+                        self.draw_obj(o, cam, acc)
+            for o in lv.dyn:
+                if not o.hidden and -B < o.rect.x - cam < W + B:
                     self.draw_obj(o, cam, acc)
-        for o in lv.dyn:
-            if not o.hidden and -B < o.rect.x - cam < W + B:
-                self.draw_obj(o, cam, acc)
-        for t in lv.texts:
-            if not t.hidden and c0 - 8 <= t.col + t.ox / B <= c1 + 8:
-                self.draw_text_obj(t, cam)
+            for t in lv.texts:
+                if not t.hidden and not t.front and c0 - 8 <= t.col + t.ox / B <= c1 + 8:
+                    self.draw_text_obj(t, cam)
 
-        # mode portals + labels (the portal rides along at your height)
-        for mode, col in secs[1:]:
-            look = lv.portal_look.get("mode:%d" % col)
-            if look in ("grav_down", "grav_up"):             # drawn as a gravity portal
-                r, top, bottom = self.portal_rect("mode:%d" % col, col * B - cam, w=40)
-                self.draw_grav_portal(r, top, bottom, look == "grav_up")
-            else:
-                self.draw_mode_portal(mode, col * B - cam, min(H - 24, floor_s + 14), col)
+            # mode portals + labels (the portal rides along at your height)
+            for mode, col in secs[1:]:
+                look = lv.portal_look.get("mode:%d" % col)
+                if look in ("grav_down", "grav_up"):             # drawn as a gravity portal
+                    r, top, bottom = self.portal_rect("mode:%d" % col, col * B - cam, w=40)
+                    self.draw_grav_portal(r, top, bottom, look == "grav_up")
+                else:
+                    self.draw_mode_portal(mode, col * B - cam, min(H - 24, floor_s + 14), col)
 
-        # finish line
-        fx = self.level.end_col * B - cam
-        if -40 < fx < W:
-            top = max(0, ceil_s) - (max(0, ceil_s) - ceil_s) % 20
-            for i in range(top, min(floor_s, H), 20):
-                for j in range(2):
-                    colr = (255, 255, 255) if ((i - ceil_s) // 20 + j) % 2 == 0 else (30, 30, 30)
-                    pygame.draw.rect(s, colr, (fx + j * 20, i, 20, 20))
+            # finish line
+            fx = self.level.end_col * B - cam
+            if -40 < fx < W:
+                top = max(0, ceil_s) - (max(0, ceil_s) - ceil_s) % 20
+                for i in range(top, min(floor_s, H), 20):
+                    for j in range(2):
+                        colr = (255, 255, 255) if ((i - ceil_s) // 20 + j) % 2 == 0 else (30, 30, 30)
+                        pygame.draw.rect(s, colr, (fx + j * 20, i, 20, 20))
 
-        for pl in [p] + ([self.twin] if self.twin else []):     # (dual mode: both)
-            # wave trail
-            if len(pl.trail) >= 2:
-                pts = [(tx - cam, ty + camy) for tx, ty in pl.trail]
-                pygame.draw.lines(s, (20, 20, 40), False, pts, 8)
-                pygame.draw.lines(s, self.skin_for("wave")["b"], False, pts, 4)
-            # player
-            if p.alive:
-                spr = make_sprite(pl, self.skin_for(pl.mode))
-                if pl.mini:                             # the mini wave is drawn smaller
-                    spr = pygame.transform.rotozoom(spr, 0, 0.7)
-                if pl.mode in FLIPPABLE and pl.g == -1:
-                    spr = pygame.transform.flip(spr, False, True)
-                ang = pl.angle()
-                if abs(ang) > 0.01:
-                    spr = pygame.transform.rotozoom(spr, ang, 1.0)
-                s.blit(spr, spr.get_rect(center=(int(pl.x - cam), int(pl.y + camy))))
-                if self.show_hitboxes:
-                    self.hitbox_queue.append(((0, 255, 0), "rect",
-                                              pl.rect().move(-int(cam), int(camy))))
+            for pl in [p] + ([self.twin] if self.twin else []):     # (dual mode: both)
+                # wave trail
+                if len(pl.trail) >= 2:
+                    pts = [(tx - cam, ty + camy) for tx, ty in pl.trail]
+                    pygame.draw.lines(s, (20, 20, 40), False, pts, 8)
+                    pygame.draw.lines(s, self.skin_for("wave")["b"], False, pts, 4)
+                # player
+                if p.alive:
+                    spr = make_sprite(pl, self.skin_for(pl.mode))
+                    if pl.mini:                             # the mini wave is drawn smaller
+                        spr = pygame.transform.rotozoom(spr, 0, 0.7)
+                    if pl.mode in FLIPPABLE and pl.g == -1:
+                        spr = pygame.transform.flip(spr, False, True)
+                    ang = pl.angle()
+                    if abs(ang) > 0.01:
+                        spr = pygame.transform.rotozoom(spr, ang, 1.0)
+                    s.blit(spr, spr.get_rect(center=(int(pl.x - cam), int(pl.y + camy))))
+                    if self.show_hitboxes:
+                        self.hitbox_queue.append(((0, 255, 0), "rect",
+                                                  pl.rect().move(-int(cam), int(camy))))
 
-        # foreground layer (decoration in front of the player)
-        for c in range(c0, c1):
-            for o in lv.fg_cols.get(c, ()):
-                if not o.hidden and r_lo <= o.row <= r_hi:
+            # foreground layer (decoration in front of the player)
+            for c in range(c0, c1):
+                for o in lv.fg_cols.get(c, ()):
+                    if not o.hidden and r_lo <= o.row <= r_hi:
+                        self.draw_obj(o, cam, acc, layer="fg")
+            for o in lv.fg_dyn:
+                if not o.hidden and -B < o.rect.x - cam < W + B:
                     self.draw_obj(o, cam, acc, layer="fg")
-        for o in lv.fg_dyn:
-            if not o.hidden and -B < o.rect.x - cam < W + B:
-                self.draw_obj(o, cam, acc, layer="fg")
+            for t in lv.texts:                      # text in front of the player
+                if not t.hidden and t.front and c0 - 8 <= t.col + t.ox / B <= c1 + 8:
+                    self.draw_text_obj(t, cam)
 
-        for hb in self.hitbox_queue:            # hitboxes: over everything else
-            self.draw_hitbox(hb)
-        self.hitbox_queue = []
+            for hb in self.hitbox_queue:            # hitboxes: over everything else
+                self.draw_hitbox(hb)
+            self.hitbox_queue = []
 
-        # particles
-        for pt in self.particles:
-            x, y, life, colr = pt[0], pt[1], pt[4], pt[5]
-            sz = pt[7] if len(pt) > 7 and pt[7] else max(2, life // 6)
-            pygame.draw.rect(s, colr, (x - cam - sz / 2, y + camy - sz / 2, sz, sz))
+            # particles
+            for pt in self.particles:
+                x, y, life, colr = pt[0], pt[1], pt[4], pt[5]
+                sz = pt[7] if len(pt) > 7 and pt[7] else max(2, life // 6)
+                pygame.draw.rect(s, colr, (x - cam - sz / 2, y + camy - sz / 2, sz, sz))
 
         # pulse trigger: the whole screen flashes a colour
         sp = lv.screen_pulse() if lv.pulses else None
@@ -11737,14 +11866,221 @@ class Game:
             r = 2 + i % 4
             pygame.draw.circle(s, (200, 245, 255), (int(x), int(y)), r, 1)
 
-    def draw_text_obj(self, t, cam):
+    def text_images(self, text, f):
+        """A text box's text (and its shadow) at size f (1 = normal), cached."""
+        f = max(0.05, round(f, 2))
+        key = (text, f)
+        cache = self.__dict__.setdefault("_text_cache", {})
+        if key not in cache:
+            if len(cache) > 400:
+                cache.clear()
+            img = self.font.render(text, True, (255, 255, 255))
+            sh = self.font.render(text, True, (0, 0, 0))
+            if f != 1:
+                size = (max(1, int(img.get_width() * f)), max(1, int(img.get_height() * f)))
+                img = pygame.transform.smoothscale(img, size)
+                sh = pygame.transform.smoothscale(sh, size)
+            cache[key] = (img, sh)
+        return cache[key]
+
+    def obj_sprite(self, o, layer, acc, zoom):
+        """An object drawn at normal detail, then shrunk / grown by `zoom` - a 3x3-block
+        image with the object's cell in the middle.  Cached (zoom in 1/40 steps)."""
+        zq = max(0.025, round(zoom * 40) / 40)
+        tint = self.tints.get(o.group) if (o.group and self.state == "play") else None
+        flag = ((o.col, o.row) in self.player.coins if o.kind == "coin" else
+                (o.col, o.row) in self.player.used_orbs if o.kind in ORBS else False)
+        key = (layer, o.kind, o.base_kind, o.flip, o.color, round(o.ang or 0), o.up, o.val,
+               tint and (tuple(tint[0]), round(tint[1], 2)), flag, tuple(acc), zq)
+        cache = self.__dict__.setdefault("_sprite_cache", {})
+        img = cache.get(key)
+        if img is None:
+            if len(cache) > 3000:
+                cache.clear()
+            temp = pygame.Surface((3 * B, 3 * B), pygame.SRCALPHA)
+            saved = self.screen, self.camy, len(self.hitbox_queue)
+            self.screen, self._stamping = temp, True
+            self.camy = B - (FLOOR - (o.row + 1) * B + o.oy)    # (its cell at (B, B))
+            try:
+                self.draw_obj(o, o.col * B + o.ox - B, acc, layer)
+            finally:
+                self.screen, self.camy = saved[0], saved[1]
+                self._stamping = False
+                del self.hitbox_queue[saved[2]:]
+            size = max(1, int(3 * B * zq))
+            img = temp if zq == 1 else pygame.transform.smoothscale(temp, (size, size))
+            cache[key] = img
+        return img
+
+    def zoom_point(self, wx, wy, z, cam, camy):
+        """Where world point (wx, wy) is on screen when zoomed out by z: the view
+        shrinks around the player, who stays where they'd normally be."""
+        p = self.player
+        ay = (p.y + camy) * z + (H / 2) * (1 - z)     # (further out: closer to the middle)
+        return (p.x - cam) + (wx - p.x) * z, ay + (wy - p.y) * z
+
+    def zoom_rect(self, r, z, cam, camy):
+        """A normal-view screen rect -> where it is when zoomed out by z."""
+        x0, y0 = self.zoom_point(r.x + cam, r.y - camy, z, cam, camy)
+        return pygame.Rect(int(x0), int(y0), max(1, int(r.w * z)), max(1, int(r.h * z)))
+
+    def draw_zoomed_out(self, z, cam, camy, acc):
+        """The level, zoomed out by camera triggers (z < 1): everything drawn smaller
+        around the player.  Objects are drawn at normal detail once and shrunk."""
         s = self.screen
-        cx = t.col * B + t.ox - cam + B / 2
-        cy = FLOOR - (t.row + 1) * B + t.oy + B / 2 + self.camy
-        img = self.font.render(t.text, True, (255, 255, 255))
-        sh = self.font.render(t.text, True, (0, 0, 0))
+        lv = self.level
+        p = self.player
+
+        def pt(wx, wy):
+            x, y = self.zoom_point(wx, wy, z, cam, camy)
+            return int(x), int(y)
+
+        # ceiling and ground
+        ceil_y = pt(0, lv.ceil_y)[1]
+        if ceil_y > 0:
+            pygame.draw.rect(s, (8, 8, 20), (0, 0, W, ceil_y))
+        pygame.draw.line(s, acc, (0, ceil_y), (W, ceil_y), max(1, int(3 * z)))
+        floor_y = pt(0, FLOOR)[1]
+        if floor_y < H:
+            pygame.draw.rect(s, (30, 20, 6) if lv.theme == "vault" else (8, 8, 20),
+                             (0, floor_y, W, H - floor_y))
+            pygame.draw.line(s, acc, (0, floor_y), (W, floor_y), max(1, int(3 * z)))
+        # what's on screen: columns and rows
+        wx0 = p.x - (p.x - cam) / z
+        wx1 = wx0 + W / z
+        c0, c1 = int(wx0 // B) - 3, int(wx1 // B) + 3
+        wy0 = p.y - ((p.y + camy) * z + (H / 2) * (1 - z)) / z
+        r_hi = int((FLOOR - wy0) // B) + 3
+        r_lo = int((FLOOR - (wy0 + H / z)) // B) - 3
+
+        def on_screen(o):
+            return wx0 - 3 * B < o.col * B + o.ox < wx1 + 3 * B
+
+        def stamp(o, layer):
+            if o.kind in ("grav", "speed") or o.kind in DUAL_PORTALS:
+                self.draw_small_portal(o, z, pt)
+                return
+            img = self.obj_sprite(o, layer, acc, z * (o.scale if layer != "main" else 1.0))
+            cx, cy = pt(o.col * B + o.ox + B / 2, FLOOR - (o.row + 1) * B + o.oy + B / 2)
+            s.blit(img, img.get_rect(center=(cx, cy)))
+            if self.show_hitboxes and layer == "main" and o.kind != "block":
+                r = o.rect
+                x0, y0 = pt(r.x, r.y)
+                if o.kind in RAMPS:
+                    pts = [pt(px, py) for px, py in ramp_points(o.kind, r.x, r.y, r.w, r.h)]
+                    self.hitbox_queue.append(((255, 60, 60), "poly", pts))
+                else:
+                    self.hitbox_queue.append(((255, 60, 60), "rect", pygame.Rect(
+                        x0, y0, max(1, int(r.w * z)), max(1, int(r.h * z)))))
+
+        def layer_objs(cols, dyn, layer, front_texts=None):
+            for c in range(c0, c1):
+                for o in cols.get(c, ()):
+                    if not o.hidden and (r_lo <= o.row <= r_hi or o.kind in ("grav", "speed")
+                                         or o.kind in DUAL_PORTALS):
+                        stamp(o, layer)
+            for o in dyn:
+                if not o.hidden and on_screen(o):
+                    stamp(o, layer)
+            if front_texts is not None:
+                for t in lv.texts:
+                    if not t.hidden and t.front == front_texts and \
+                            wx0 - 8 * B < t.col * B + t.ox < wx1 + 8 * B:
+                        self.draw_text_obj(t, cam, at=pt(t.col * B + t.ox + B / 2,
+                                                         FLOOR - (t.row + 1) * B + t.oy + B / 2),
+                                           zoom=z)
+
+        layer_objs(lv.bg_cols, lv.bg_dyn, "bg")
+        layer_objs(lv.cols, lv.dyn, "main", front_texts=False)
+        # mode portals
+        for mode, col in lv.sections[1:]:
+            if not (wx0 - 3 * B < col * B < wx1 + 3 * B):
+                continue
+            key = "mode:%d" % col
+            cx, cy = pt(col * B + lv.portal_dx.get(key, 0),
+                        lv.portal_cy.get(key, (lv.ceil_y + FLOOR) / 2))
+            look = lv.portal_look.get(key)
+            colr = ((255, 225, 30) if look == "grav_up" else (60, 170, 255)) if look else \
+                ACCENT[mode]
+            r = pygame.Rect(0, 0, max(3, int(46 * z)), max(6, int(3 * B * z)))
+            r.center = (cx, cy)
+            pygame.draw.ellipse(s, BG.get(mode, (20, 18, 34)), r)
+            pygame.draw.ellipse(s, colr, r, max(1, int(4 * z)))
+            if not look and z >= 0.3:
+                icon = self.portal_icon(mode)
+                isz = max(4, int(icon.get_width() * z))
+                s.blit(pygame.transform.smoothscale(icon, (isz, isz)),
+                       pygame.transform.smoothscale(icon, (isz, isz)).get_rect(center=(cx, cy)))
+        # finish line
+        fx, _ = pt(lv.end_col * B, 0)
+        if -40 < fx < W:
+            cell = max(2, int(20 * z))
+            y = ceil_y
+            k = 0
+            while y < floor_y:
+                for j in range(2):
+                    colr = (255, 255, 255) if (k + j) % 2 == 0 else (30, 30, 30)
+                    pygame.draw.rect(s, colr, (fx + j * cell, y, cell, min(cell, floor_y - y)))
+                y += cell
+                k += 1
+        # players
+        for pl in [p] + ([self.twin] if self.twin else []):
+            if len(pl.trail) >= 2:
+                pts = [pt(tx, ty) for tx, ty in pl.trail]
+                pygame.draw.lines(s, self.skin_for("wave")["b"], False, pts, max(1, int(4 * z)))
+            if p.alive:
+                spr = make_sprite(pl, self.skin_for(pl.mode))
+                if pl.mode in FLIPPABLE and pl.g == -1:
+                    spr = pygame.transform.flip(spr, False, True)
+                spr = pygame.transform.rotozoom(spr, pl.angle(), z * (0.7 if pl.mini else 1))
+                s.blit(spr, spr.get_rect(center=pt(pl.x, pl.y)))
+                if self.show_hitboxes:
+                    r = pl.rect()
+                    x0, y0 = pt(r.x, r.y)
+                    self.hitbox_queue.append(((0, 255, 0), "rect", pygame.Rect(
+                        x0, y0, max(1, int(r.w * z)), max(1, int(r.h * z)))))
+        layer_objs(lv.fg_cols, lv.fg_dyn, "fg", front_texts=True)
+        for hb in self.hitbox_queue:
+            self.draw_hitbox(hb)
+        self.hitbox_queue = []
+        for ptc in self.particles:
+            x, y = pt(ptc[0], ptc[1])
+            sz = ptc[7] if len(ptc) > 7 and ptc[7] else max(2, ptc[4] // 6)
+            sz = max(1, int(sz * z))
+            pygame.draw.rect(s, ptc[5], (x - sz // 2, y - sz // 2, sz, sz))
+
+    def draw_small_portal(self, o, z, pt):
+        """A gravity / speed / symmetry portal when zoomed out."""
+        lv = self.level
+        k = "dual" if o.kind in DUAL_PORTALS else o.kind
+        key = "%s:%d" % (k, o.col)
+        if o.kind == "speed":
+            colr = SPEED_COLOR.get(o.val, (255, 255, 255))
+        elif o.kind == "grav":
+            colr = (255, 225, 30) if o.up else (60, 170, 255)
+        else:
+            colr = (255, 150, 60) if o.kind == "dual_on" else (90, 170, 255)
+        cx, cy = pt(o.col * B + B / 2 + lv.portal_dx.get(key, 0),
+                    lv.portal_cy.get(key, (lv.ceil_y + FLOOR) / 2))
+        r = pygame.Rect(0, 0, max(3, int(40 * z)), max(6, int(3 * B * z)))
+        r.center = (cx, cy)
+        pygame.draw.ellipse(self.screen, (20, 18, 34), r)
+        pygame.draw.ellipse(self.screen, colr, r, max(1, int(4 * z)))
+
+    def draw_text_obj(self, t, cam, at=None, zoom=1.0):
+        """A text box at its size (and grow / shrink scale).  at = (x, y) on screen of its
+        middle when zoomed out (zoom < 1)."""
+        s = self.screen
+        if at is None:
+            cx = t.col * B + t.ox - cam + B / 2
+            cy = FLOOR - (t.row + 1) * B + t.oy + B / 2 + self.camy
+        else:
+            cx, cy = at
+        f = getattr(t, "size", 1.0) * getattr(t, "scale", 1.0) * zoom
+        img, sh = self.text_images(t.text, f)
         x, y = int(cx - img.get_width() / 2), int(cy - img.get_height() / 2)
-        s.blit(sh, (x + 2, y + 2))
+        off = max(1, int(2 * f))
+        s.blit(sh, (x + off, y + off))
         s.blit(img, (x, y))
 
     def draw_light(self, px, py):
@@ -11784,6 +12120,11 @@ class Game:
         s = self.screen
         sx = o.col * B + o.ox - cam
         sy = int(FLOOR - (o.row + 1) * B + o.oy + self.camy)
+        if (layer != "main" and getattr(o, "scale", 1.0) != 1.0
+                and not getattr(self, "_stamping", False)):     # grown / shrunk
+            img = self.obj_sprite(o, layer, acc, o.scale)
+            s.blit(img, img.get_rect(center=(int(sx + B / 2), int(sy + B / 2))))
+            return
         k = o.kind if not o.ang else o.base_kind      # (rotated: drawn turned, below)
         # an invisible object: pads / orbs with their flag, blocks / spikes / slopes with
         # INVISIBLE added to their colour
