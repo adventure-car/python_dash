@@ -822,7 +822,7 @@ def _clean_trigger(j):
                 "time": round(num("time", 0.5, 0, 10), 2), "ease": bool(j.get("ease", True))}
     if t == "camera":
         return {"type": "camera", "zoom": round(num("zoom", 1.0, 0.1, 2.0), 2),
-                "dx": round(num("dx", 0, -10, 10), 2), "dy": round(num("dy", 0, -6, 6), 2),
+                "dx": round(num("dx", 0, -40, 40), 2), "dy": round(num("dy", 0, -40, 40), 2),
                 "time": round(num("time", 0.5, 0, 10), 2), "ease": bool(j.get("ease", True))}
     if t == "count":
         return {"type": "count", "item": int(num("item", 1, 1, COUNTER_MAX)),
@@ -5292,8 +5292,8 @@ def _trigger_fields(cfg):
     if t == "camera":
         return [("zoom", "Zoom (1 = normal, 2 = closer, 0.5 = further)", "float",
                  (0.1, 2.0, 0.1)),
-                ("dx", "Shift view X (blocks, + = ahead)", "float", (-10, 10, 0.5)),
-                ("dy", "Shift view Y (blocks, + = up)", "float", (-6, 6, 0.5)),
+                ("dx", "Shift view X (blocks, + = ahead)", "float", (-40, 40, 0.5)),
+                ("dy", "Shift view Y (blocks, + = up)", "float", (-40, 40, 0.5)),
                 ("time", "Time (seconds)", "float", (0, 10, 0.1)),
                 ("ease", "Easing", "choice", [(True, "Smooth"), (False, "Linear")])]
     if t == "count":
