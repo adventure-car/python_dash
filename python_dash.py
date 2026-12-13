@@ -55,7 +55,8 @@ Uploading your levels
   MY ONLINE LEVELS (on the BUILD LEVELS screen, with a server) lists your levels that are
   online.  Change one's name or description, replace the level with a newer version of
   it, pick a song from the repo's music folder, or ask for a difficulty - AXO or
-  AugmentedMagic check every change first.
+  AugmentedMagic check every change first.  Your levels that became main levels are
+  listed too (MAIN LEVEL) and can be updated the same way.
   Versions: an approved level is v1.0; a new version of the level itself adds 0.1 (or,
   marked as a major update, goes to the next whole number: v1.4 -> v2.0).  Name,
   description and song changes keep the version.  When a level you downloaded has a
@@ -3146,7 +3147,9 @@ VERIFIED_COMPLETIONS = {"main:velocity-finish.json": ["AXO"]}   # save key -> ac
 # Levels that moved: old save key -> new one (progress and coins move with them).
 # Velocity Battle and Velocity Finish were built in; they're main levels now.
 MOVED_LEVELS = {"Velocity Battle": "main:velocity-battle.json",
-                "Velocity Finish": "main:velocity-finish.json"}
+                "Velocity Finish": "main:velocity-finish.json",
+                # (its online copy, levels/velocity-finish.json, was merged into it)
+                "other:velocity-finish.json": "main:velocity-finish.json"}
 
 
 # Where each built-in level's portals are drawn ("kind:col" -> row): the height a solver
@@ -9094,6 +9097,11 @@ class Game:
                                   lv.get("description") or "no description")
             if lv.get("pending"):
                 sub = "v%s  -  your change is waiting for review" % lv.get("version", "1.0")
+            if lv.get("main"):                      # one of your levels is a main level
+                items.append({"type": "my_online", "info": lv, "name": lv["name"],
+                              "sub": "MAIN LEVEL  -  " + sub, "tag": "MAIN LEVEL",
+                              "col": (255, 210, 90), "modes": [], "best": None})
+                continue
             items.append({"type": "my_online", "info": lv, "name": lv["name"], "sub": sub,
                           "tag": rating, "col": DIFF_COLOR.get(rating, (150, 155, 185)),
                           "modes": [], "best": None})
@@ -9140,6 +9148,8 @@ class Game:
             a, b = parse_version(v)
             return ("YES  -  v%s -> v%d.0" % (v, a + 1) if f["major"]
                     else "no  -  v%s -> v%d.%d" % (v, a, b + 1))
+        if f["info"].get("main"):
+            return "(a main level's difficulty is set by AXO / AugmentedMagic)"
         return "No request" if not f["req"] else MAIN_DIFFICULTIES[f["req"] - 1]
 
     def ol_change(self, key, d):
@@ -9150,7 +9160,7 @@ class Game:
             f["lvl"] = (f["lvl"] + d) % (len(self.custom) + 1)
         elif key == "major":
             f["major"] = not f["major"]
-        elif key == "req":
+        elif key == "req" and not f["info"].get("main"):
             f["req"] = (f["req"] + d) % (len(MAIN_DIFFICULTIES) + 1)
 
     def ol_geom(self):
