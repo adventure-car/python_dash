@@ -265,7 +265,8 @@ PAD_FX = {"pad": ("up", PAD_V), "ppad": ("up", 11.5), "rpad": ("up", 20.5),
           "dpad": ("down", DPAD_V), "gpad": ("grav", GRAV_KICK), "spad": ("spider", 0)}
 ORB_FX = {"orb": ("up", ORB_V), "porb": ("up", 9.0), "rorb": ("up", 16.0),
           "dorb": ("down", DORB_V), "gorb": ("grav", GRAV_KICK), "sorb": ("spider", 0),
-          "dashorb": ("dash", 0), "gdashorb": ("gdash", 0)}
+          "dashorb": ("dash", 0), "gdashorb": ("gdash", 0),
+          "grorb": ("flip", 0)}         # green orb: flips gravity, no jump
 # Click pads / orbs: the same pads and orbs, but they only work if you click while
 # touching them.  Upside-down pads ("..._u") work just like the normal ones but sit on
 # the other side of their cell, drawn flipped - for when gravity is upside down.
@@ -286,7 +287,8 @@ PAD_ORB_COLOR = {"pad": (255, 230, 40), "orb": (255, 230, 40),
                  "dpad": (80, 140, 255), "dorb": (80, 140, 255),
                  "gpad": (255, 150, 40), "gorb": (255, 150, 40),
                  "spad": (175, 95, 255), "sorb": (175, 95, 255),
-                 "dashorb": (80, 255, 130), "gdashorb": (255, 80, 255)}
+                 "dashorb": (80, 255, 130), "gdashorb": (255, 80, 255),
+                 "grorb": (40, 200, 70)}
 for _c, _b in list(CLICK_PADS.items()) + list(CLICK_ORBS.items()):
     PAD_ORB_COLOR[_c] = PAD_ORB_COLOR[_b]
 for _u, _b in UPSIDE_PADS.items():
@@ -3446,6 +3448,12 @@ class Player:
         elif fx == "grav":                    # flip gravity, pushed toward the new floor
             self.g = -self.g
             self.bounce(False, power)
+        elif fx == "flip":                    # green orb: flip gravity - no jump, no push:
+            self.g = -self.g                  # you just start falling the other way
+            self.vy = 0.0
+            self.on_ground = False
+            if self.mode == "wave":
+                self.vy = self.speed * self.g * self.wave_dir * (2 if self.mini else 1)
         elif fx == "spider":                  # just like a spider click
             self.spider_teleport(level)
             if self.mode == "wave":
@@ -5029,7 +5037,7 @@ _PAD_LABELS = [("pad", "PAD"), ("ppad", "PAD -"), ("rpad", "PAD +"), ("dpad", "P
                ("gpad", "PAD G"), ("spad", "PAD S")]
 _ORB_LABELS = [("orb", "ORB"), ("porb", "ORB -"), ("rorb", "ORB +"), ("dorb", "ORB v"),
                ("gorb", "ORB G"), ("sorb", "ORB S"), ("dashorb", "DASH"),
-               ("gdashorb", "DASH G")]
+               ("gdashorb", "DASH G"), ("grorb", "GREEN")]
 TAB_DEFS = {
     # layer -> [(tab name, [row 1 tools, row 2 tools]), ...]   tool = (id, label)
     "main": [
@@ -5106,6 +5114,7 @@ TOOL_HELP = {
     "orb": "Yellow orb - bounces you up", "dorb": "Blue orb - slams you down",
     "porb": "Pink orb - a weaker jump orb", "rorb": "Red orb - a stronger jump orb",
     "gorb": "Gravity orb - flips gravity and sends you to the other side",
+    "grorb": "Green orb - flips gravity without a jump: you just start falling the other way",
     "sorb": "Spider orb - teleports you to the opposite surface, like a spider click",
     "dashorb": "Dash orb - fly straight ahead while you hold",
     "gdashorb": "Gravity dash orb - flips gravity, then dashes straight ahead",
@@ -5327,6 +5336,11 @@ def orb_mark(s, kind, cx, cy, colr, k=1.0):
     elif fx == "spider":                                # a diamond
         pygame.draw.polygon(s, colr, [(cx, cy - 6 * k), (cx + 5 * k, cy), (cx, cy + 6 * k),
                                       (cx - 5 * k, cy)], 2)
+    elif fx == "flip":                                  # a two-way arrow: just a flip
+        pygame.draw.line(s, colr, (cx, cy - 4 * k), (cx, cy + 4 * k), max(1, int(2 * k)))
+        for d in (-1, 1):
+            pygame.draw.polygon(s, colr, [(cx - 4 * k, cy + 3 * d * k), (cx + 4 * k, cy + 3 * d * k),
+                                          (cx, cy + 7 * d * k)])
     else:                                               # the bounce direction
         d = 1 if fx == "down" else -1
         pygame.draw.polygon(s, colr, [(cx - 5 * k, cy - 3 * d * k), (cx + 5 * k, cy - 3 * d * k),
