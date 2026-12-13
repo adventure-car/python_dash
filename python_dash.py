@@ -9983,9 +9983,14 @@ class Game:
         """The level-complete screen's buttons (so it works by touch too)."""
         a = pygame.Rect(0, 0, 220, 48)
         b = pygame.Rect(0, 0, 260, 48)
-        a.topright = (W // 2 - 10, 64)
-        b.topleft = (W // 2 + 10, 64)
+        y = H // 2 + (84 if self.run_tainted_msg() else 54)   # under the attempts count
+        a.topright = (W // 2 - 10, y)
+        b.topleft = (W // 2 + 10, y)
         return {"replay": a, "back": b}
+
+    def run_tainted_msg(self):
+        """The finish screen says the run doesn't count (practice / noclip / warping)."""
+        return self.assisted and not self.practice and not self.playtest
 
     def pause_event(self, e):
         n = len(self.pause_labels())
@@ -11907,8 +11912,7 @@ class Game:
             head = "LEVEL COMPLETE!" if not self.practice else "PRACTICE COMPLETE"
             t = self.big.render(head, True, (255, 255, 255))
             s.blit(t, (W // 2 - t.get_width() // 2, H // 2 - 60))
-            msg = "Attempts: %d      R: replay     ENTER: %s" % (
-                self.attempt, "back to editor" if self.playtest else "level select")
+            msg = "Attempts: %d" % self.attempt
             if self.practice and not self.playtest:
                 msg += "     (P for normal mode)"
             t2 = self.font.render(msg, True, acc)
@@ -11917,15 +11921,15 @@ class Game:
                 m, sk = self.new_unlocks[0]
                 spr = make_sprite(type("P", (), {"mode": m, "anim": self.menu_t,
                                                  "on_ground": True})(), sk)
-                spr = pygame.transform.rotozoom(spr, 0, 1.6)
-                s.blit(spr, spr.get_rect(center=(W // 2, H // 2 + 112)))
+                spr = pygame.transform.rotozoom(spr, 0, 1.2)       # (under the buttons)
+                s.blit(spr, spr.get_rect(center=(W // 2, H // 2 + 148)))
                 t5 = self.font.render("NEW SKIN UNLOCKED: %s %s - equip it in SKINS" % (
                     sk["name"], m.upper()), True, (255, 150, 220))
-                s.blit(t5, (W // 2 - t5.get_width() // 2, H // 2 + 156))
-            if self.assisted and counts:
+                s.blit(t5, (W // 2 - t5.get_width() // 2, H // 2 + 190))
+            if self.run_tainted_msg():
                 t4 = self.font.render("Practice mode, noclip or warping was used - this run "
                                       "doesn't count", True, (255, 120, 120))
-                s.blit(t4, (W // 2 - t4.get_width() // 2, H // 2 + 52))
+                s.blit(t4, (W // 2 - t4.get_width() // 2, H // 2 + 48))
             mx, my = pygame.mouse.get_pos()
             for key, label, colr in (("replay", "REPLAY (R)", (90, 230, 120)),
                                      ("back", ("EDITOR" if self.playtest else "LEVEL SELECT")
