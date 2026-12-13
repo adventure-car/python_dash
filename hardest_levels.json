@@ -1,6 +1,6 @@
 {
   "_comment": "The official hardest-levels list, hardest first (\"first\" is the Top 1 - beating it earns the Crown cube). Each spot is \"ingame:<level name>\" for a built-in or main level, or \"online:<level>\" for a level in the levels/ folder (its file name without .json, or its name). Up to 20; blank spots are skipped. \"info\" holds what the Ranks card shows for each one. See HARDEST_LEVELS.md.",
-  "first": "ingame:Velocity Finish",
+  "first": "online:Velocity Finish",
   "second": "ingame:Golden Vault",
   "third": "ingame:Velocity Battle",
   "fourth": "ingame:Neon Gauntlet",
@@ -21,8 +21,8 @@
   "nineteenth": "",
   "twentieth": "",
   "info": {
+    "online:Velocity Finish": {"maker": "AugmentedMagic, AXO, Claude", "verifier": "AXO", "victors": ["AXO"], "frame_perfects": "0"},
     "ingame:Golden Vault": {"maker": "Claude", "verifier": "AugmentedMagic", "victors": ["AugmentedMagic"], "frame_perfects": "0"},
-    "ingame:Velocity Finish": {"maker": "AugmentedMagic, AXO, Claude", "verifier": "AXO", "victors": ["AXO"], "frame_perfects": "0"},
     "ingame:Velocity Battle": {"maker": "AugmentedMagic, AXO, Claude", "verifier": "AXO", "victors": ["AXO", "AugmentedMagic"], "frame_perfects": "0"},
     "ingame:Neon Gauntlet": {"maker": "Claude", "verifier": "AXO", "victors": ["AXO", "AugmentedMagic"], "frame_perfects": "1 (60 Hz)"},
     "ingame:Chopper City": {"maker": "Claude", "verifier": "AXO", "victors": ["AXO", "AugmentedMagic"], "frame_perfects": "0"},
