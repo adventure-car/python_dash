@@ -266,7 +266,7 @@ PAD_FX = {"pad": ("up", PAD_V), "ppad": ("up", 11.5), "rpad": ("up", 20.5),
 ORB_FX = {"orb": ("up", ORB_V), "porb": ("up", 9.0), "rorb": ("up", 16.0),
           "dorb": ("down", DORB_V), "gorb": ("grav", GRAV_KICK), "sorb": ("spider", 0),
           "dashorb": ("dash", 0), "gdashorb": ("gdash", 0),
-          "grorb": ("flip", 0)}         # green orb: flips gravity, no jump
+          "grorb": ("flip", 0)}         # green orb: flips gravity only (momentum kept)
 # Click pads / orbs: the same pads and orbs, but they only work if you click while
 # touching them.  Upside-down pads ("..._u") work just like the normal ones but sit on
 # the other side of their cell, drawn flipped - for when gravity is upside down.
@@ -3448,12 +3448,9 @@ class Player:
         elif fx == "grav":                    # flip gravity, pushed toward the new floor
             self.g = -self.g
             self.bounce(False, power)
-        elif fx == "flip":                    # green orb: flip gravity - no jump, no push:
-            self.g = -self.g                  # you just start falling the other way
-            self.vy = 0.0
-            self.on_ground = False
-            if self.mode == "wave":
-                self.vy = self.speed * self.g * self.wave_dir * (2 if self.mini else 1)
+        elif fx == "flip":                    # green orb: flips gravity only - you keep
+            self.g = -self.g                  # moving the way you were, and gravity
+            self.on_ground = False            # starts pulling you the other way
         elif fx == "spider":                  # just like a spider click
             self.spider_teleport(level)
             if self.mode == "wave":
@@ -5114,7 +5111,7 @@ TOOL_HELP = {
     "orb": "Yellow orb - bounces you up", "dorb": "Blue orb - slams you down",
     "porb": "Pink orb - a weaker jump orb", "rorb": "Red orb - a stronger jump orb",
     "gorb": "Gravity orb - flips gravity and sends you to the other side",
-    "grorb": "Green orb - flips gravity without a jump: you just start falling the other way",
+    "grorb": "Green orb - flips gravity only: you keep your momentum, no jump or push",
     "sorb": "Spider orb - teleports you to the opposite surface, like a spider click",
     "dashorb": "Dash orb - fly straight ahead while you hold",
     "gdashorb": "Gravity dash orb - flips gravity, then dashes straight ahead",
