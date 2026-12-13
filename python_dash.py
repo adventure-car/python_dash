@@ -124,10 +124,11 @@ Extras (all trigger just by touching them - no button needed, in EVERY mode):
 
 Level editor
 ------------
-  EDIT BG > THEME sets the level's background; select an area first to give just that
+  LAYER BG > THEME sets the level's background; select an area first to give just that
   part (any columns and rows) its own background, like WATER SURFACE.
   The palette has tabs:  OBJECTS  SLOPES  PADS  ORBS  CLICK PADS  UPSIDE PADS  CLICK ORBS
-                         PORTALS  SPEED  TRIGGERS
+                         PORTALS  SPEED  TRIGGERS (move, reveal, lights, particle,
+                         pulse, rotate, count, camera: zoom in / shift the view)
   (every pad and orb has an invisible "I-" version)
   (TAB / Shift+TAB)
   Left click / drag   place            Right click / drag  erase
@@ -136,7 +137,8 @@ Level editor
        Ctrl/Cmd+C copy   Ctrl/Cmd+X cut   Ctrl/Cmd+V paste (click where it goes)
        Ctrl/Cmd+D duplicate   DELETE remove   G put it in the current group
   DELETE / BACKSPACE with nothing selected deletes the object under the mouse.
-  E  eraser       B / "EDIT BG"  edit the background (decoration) layer
+  E  eraser       B / "LAYER"  switch layer: main -> background -> foreground (the
+                  decoration layers never collide; foreground is drawn over the player)
   I / "INVIS"  what you place is invisible while playing (blocks, spikes, slopes, pads,
        orbs) - with a selection, hides / shows the selected objects instead
   [ ]  change the current group (new objects go in it)  - or click GROUP
@@ -217,7 +219,7 @@ def net_request(method, url, data=None, headers=None, timeout=15):
 # --------------------------------------------------------------------------
 # Constants
 # --------------------------------------------------------------------------
-GAME_VERSION = "0.9.4"      # shown on the home screen, the pause menu and the launcher
+GAME_VERSION = "0.9.5"      # shown on the home screen, the pause menu and the launcher
 MAX_COINS = 5               # coins one level can have (more are left out when it loads)
 W, H = 960, 540
 FPS = 60
@@ -786,6 +788,10 @@ def _clean_trigger(j):
                 "degrees": round(num("degrees", 90, -3600, 3600), 2),
                 "center": int(num("center", 0, 0, GROUP_MAX)),
                 "time": round(num("time", 0.5, 0, 10), 2), "ease": bool(j.get("ease", True))}
+    if t == "camera":
+        return {"type": "camera", "zoom": round(num("zoom", 1.0, 1.0, 2.0), 2),
+                "dx": round(num("dx", 0, -10, 10), 2), "dy": round(num("dy", 0, -6, 6), 2),
+                "time": round(num("time", 0.5, 0, 10), 2), "ease": bool(j.get("ease", True))}
     if t == "count":
         return {"type": "count", "item": int(num("item", 1, 1, COUNTER_MAX)),
                 "add": int(num("add", 1, -100, 100)),
@@ -814,7 +820,7 @@ def default_trigger(tool, group):
         return clean_trigger({"type": "move", "group": g, "dx": 0, "dy": 2, "time": 0.5})
     if tool == "trig:reveal":
         return clean_trigger({"type": "reveal", "group": g, "show": True})
-    if tool in ("trig:particle", "trig:pulse", "trig:rotate", "trig:count"):
+    if tool in ("trig:particle", "trig:pulse", "trig:rotate", "trig:count", "trig:camera"):
         return clean_trigger({"type": tool[5:], "group": g})
     return clean_trigger({"type": "light", "effect": tool.split(":")[1], "radius": 3,
                           "time": 0.5})
@@ -910,6 +916,9 @@ class Level:
         self.name = defn.name
         self.objs = []           # main layer objects (everything you can touch)
         self.bg_objs = []        # background layer (decoration only)
+        self.fg_objs = []        # foreground layer (decoration, drawn over the player)
+        self.cam_zoom, self.cam_dx, self.cam_dy = 1.0, 0.0, 0.0   # (see reset_runtime)
+        self.cam_anim = None
         self.texts = []          # TextObj
         self.triggers = []       # (col, row, settings)
         self.sections = []       # (mode, column of the portal that starts it)
@@ -1045,6 +1054,8 @@ class Level:
         self.dyn = []
         self.bg_cols = defaultdict(list)
         self.bg_dyn = []
+        self.fg_cols = defaultdict(list)
+        self.fg_dyn = []
         for o in self.objs:
             if o.group:
                 self.groups[o.group].append(o)
@@ -1059,6 +1070,13 @@ class Level:
                 self.bg_dyn.append(o)
             else:
                 self.bg_cols[o.col].append(o)
+        for o in self.fg_objs:
+            if o.group:
+                self.groups[o.group].append(o)
+            if o.group in self.move_groups:
+                self.fg_dyn.append(o)
+            else:
+                self.fg_cols[o.col].append(o)
         for t in self.texts:
             if t.group:
                 self.groups[t.group].append(t)
@@ -1142,6 +1160,8 @@ class Level:
         #                          [cfg, last frame a click still counts]
         self.pass_n = {}         # "click as you pass" counter -> clicks it has counted
         self.px = self.py = None  # where the player is (for clicks inside a box)
+        self.cam_zoom, self.cam_dx, self.cam_dy = 1.0, 0.0, 0.0   # camera triggers
+        self.cam_anim = None     # a running camera change: [from, to, frames, done, ease]
         self.next_trig = 0
         while self.next_trig < len(self.trig_list) and self.trig_list[self.next_trig][0] <= x:
             self.fire(*self.trig_list[self.next_trig][1:], instant=True)
@@ -1218,6 +1238,15 @@ class Level:
                 self.count(cfg, instant)
         elif t == "light":
             self.light.trigger(cfg, instant)
+        elif t == "camera":
+            to = (cfg["zoom"], cfg["dx"], cfg["dy"])
+            n = int(round(cfg["time"] * FPS))
+            if instant or n <= 0:
+                self.cam_anim = None
+                self.cam_zoom, self.cam_dx, self.cam_dy = to
+            else:
+                self.cam_anim = [(self.cam_zoom, self.cam_dx, self.cam_dy), to, n, 0,
+                                 cfg["ease"]]
         elif t == "particle":
             if not instant:          # (no fireworks for triggers you respawned past)
                 x, y = col * B + B / 2, FLOOR - (row + 1) * B + B / 2
@@ -1284,6 +1313,13 @@ class Level:
                 if i not in self.box_fired and box.inflate(16, 16).collidepoint(x, y):
                     self.box_fired.add(i)
                     self.fire(cfg, col, row)
+        if self.cam_anim:                        # camera trigger easing to its new view
+            a, b, n, done, smooth = self.cam_anim
+            done += 1
+            u = done / n
+            u = ease(u) if smooth else u
+            self.cam_zoom, self.cam_dx, self.cam_dy = (x + (y - x) * u for x, y in zip(a, b))
+            self.cam_anim = None if done >= n else [a, b, n, done, smooth]
         if self.moves:
             keep = []
             for m in self.moves:
@@ -1485,6 +1521,7 @@ class LevelData:
         self.start_mode = "cube"
         self.cells = {}      # (col,row) -> (kind, flip, group, color)  main layer
         self.bg = {}         # (col,row) -> (kind, flip, group, color)  background layer
+        self.fg = {}         # (col,row) -> (kind, flip, group, color)  foreground layer
         self.theme = ""      # background theme: "" or "underwater"
         self.zones = []      # background areas: [c0, r0, c1, r1, theme] (their own theme)
         self.start_pos = None   # (col, row) the player starts at (None = the usual spot)
@@ -1505,13 +1542,13 @@ class LevelData:
         self.path = None
 
     def snapshot(self):
-        return copy.deepcopy((self.cells, self.bg, self.texts, self.triggers, self.gravs,
-                              self.portals, self.speeds, self.finish, self.start_mode,
+        return copy.deepcopy((self.cells, self.bg, self.fg, self.texts, self.triggers,
+                              self.gravs, self.portals, self.speeds, self.finish, self.start_mode,
                               self.name, self.description, self.music, self.theme,
                               self.palette, self.zones, self.start_pos, self.portal_rows))
 
     def restore(self, snap):
-        (self.cells, self.bg, self.texts, self.triggers, self.gravs, self.portals,
+        (self.cells, self.bg, self.fg, self.texts, self.triggers, self.gravs, self.portals,
          self.speeds, self.finish, self.start_mode, self.name, self.description,
          self.music, self.theme, self.palette, self.zones,
          self.start_pos, self.portal_rows) = copy.deepcopy(snap)
@@ -1542,7 +1579,7 @@ class LevelData:
         return auto_portal_row(lambda cc: taken.get(cc, set()), int(key.split(":")[1]), ceil)
 
     def last_col(self):
-        cols = ([c for c, _ in self.cells] + [c for c, _ in self.bg]
+        cols = ([c for c, _ in self.cells] + [c for c, _ in self.bg] + [c for c, _ in self.fg]
                 + [c for c, _ in self.texts] + [c for c, _ in self.triggers]
                 + list(self.gravs) + list(self.portals) + list(self.speeds))
         return max(cols) if cols else 0
@@ -1551,7 +1588,8 @@ class LevelData:
         return [self.start_mode] + [m for _, m in sorted(self.portals.items())]
 
     def object_count(self):
-        return (len(self.cells) + len(self.bg) + len(self.texts) + len(self.triggers)
+        return (len(self.cells) + len(self.bg) + len(self.fg) + len(self.texts)
+                + len(self.triggers)
                 + len(self.gravs) + len(self.portals) + len(self.speeds))
 
     def coin_count(self):
@@ -1575,6 +1613,8 @@ class LevelData:
         lv.palette = [tuple(p) for p in self.palette]
         for (c, r), (kind, flip, grp, colr) in self.bg.items():
             lv.bg_objs.append(Obj(kind, c, r, flip=flip, group=grp, color=colr))
+        for (c, r), (kind, flip, grp, colr) in self.fg.items():
+            lv.fg_objs.append(Obj(kind, c, r, flip=flip, group=grp, color=colr))
         lv.theme = self.theme
         lv.theme_zones = [tuple(z) for z in self.zones]
         lv.start_pos = tuple(self.start_pos) if self.start_pos else None
@@ -1607,6 +1647,9 @@ class LevelData:
         if self.bg:
             j["background"] = [[c, r, k, bool(f)] + ([g, col] if col else [g] if g else [])
                                for (c, r), (k, f, g, col) in sorted(self.bg.items())]
+        if self.fg:
+            j["foreground"] = [[c, r, k, bool(f)] + ([g, col] if col else [g] if g else [])
+                               for (c, r), (k, f, g, col) in sorted(self.fg.items())]
         if self.theme:
             j["theme"] = self.theme
         if self.zones:
@@ -1669,6 +1712,7 @@ class LevelData:
             except (TypeError, ValueError):
                 d.palette = list(DEFAULT_PALETTE)
         cells_from(j.get("background"), BG_KINDS, d.bg, colored=True)
+        cells_from(j.get("foreground"), BG_KINDS, d.fg, colored=True)
         d.theme = j.get("theme") if j.get("theme") in dict(THEMES) else ""
         for z in (j.get("theme_zones") or [])[:ZONES_MAX]:
             try:
@@ -1747,6 +1791,8 @@ def level_to_data(level, name):
             d.cells[(o.col, o.row)] = (o.kind, o.flip, o.group, o.color)
     for o in level.bg_objs:
         d.bg[(o.col, o.row)] = (o.kind, o.flip, o.group, o.color)
+    for o in getattr(level, "fg_objs", []):
+        d.fg[(o.col, o.row)] = (o.kind, o.flip, o.group, o.color)
     d.theme = level.theme
     d.zones = [list(z) for z in getattr(level, "theme_zones", [])]
     d.start_pos = getattr(level, "start_pos", None)
@@ -4917,12 +4963,18 @@ TAB_DEFS = {
                        ("light:close_circle", "CLOSE"),
                        ("light:open_circle", "OPEN")],
                       [("trig:particle", "PARTICLE"), ("trig:pulse", "PULSE"),
-                       ("trig:rotate", "ROTATE"), ("trig:count", "COUNT")]]),
+                       ("trig:rotate", "ROTATE"), ("trig:count", "COUNT"),
+                       ("trig:camera", "CAMERA")]]),
     ],
     "bg": [
         ("BACKGROUND", [[("block", "BLOCK"), ("spike", "SPIKE ^"), ("spike_d", "SPIKE v"),
                          ("spike_l", "SPIKE <"), ("spike_r", "SPIKE >")], []]),
         ("BG SLOPES", SLOPE_ROWS),
+    ],
+    "fg": [
+        ("FOREGROUND", [[("block", "BLOCK"), ("spike", "SPIKE ^"), ("spike_d", "SPIKE v"),
+                         ("spike_l", "SPIKE <"), ("spike_r", "SPIKE >")], []]),
+        ("FG SLOPES", SLOPE_ROWS),
     ],
 }
 TOOL_HELP = {
@@ -4948,6 +5000,7 @@ TOOL_HELP = {
     "trig:pulse": "Pulse trigger - flashes the screen, or a group, a colour",
     "trig:rotate": "Rotate trigger - spins a group (around itself or another group)",
     "trig:count": "Count trigger - adds to a counter; at the target it reveals / hides a group",
+    "trig:camera": "Camera trigger - zooms in and / or shifts the view (0.5 time = smooth)",
     "pad": "Yellow pad - bounces you up", "dpad": "Blue pad - slams you down",
     "ppad": "Pink pad - a weaker jump pad", "rpad": "Red pad - a stronger jump pad",
     "gpad": "Gravity pad - flips gravity and sends you to the other side",
@@ -5014,10 +5067,11 @@ GHOST_BASE = {"i" + k: k for k in PADS + ORBS}     # invisible tool -> the visib
 PORTAL_MIN_COL = 4
 TRIG_COLOR = {"move": (110, 255, 160), "reveal": (255, 150, 255), "light": (255, 235, 120),
               "particle": (255, 170, 90), "pulse": (255, 110, 170), "rotate": (120, 200, 255),
-              "count": (200, 255, 120)}
+              "count": (200, 255, 120), "camera": (180, 220, 255)}
 TRIG_TITLE = {"move": "Move trigger", "reveal": "Reveal trigger", "light": "Light trigger",
               "particle": "Particle trigger", "pulse": "Pulse trigger",
-              "rotate": "Rotate trigger", "count": "Count trigger"}
+              "rotate": "Rotate trigger", "count": "Count trigger",
+              "camera": "Camera trigger"}
 
 TOP_BUTTONS = {            # name -> rect (top bar)
     "back": pygame.Rect(6, 5, 54, 30),
@@ -5055,6 +5109,7 @@ def color_edit_rect(layer):
     return pygame.Rect(swatch_x0(layer) + COLOR_SLOTS * 42 + 4, FLOOR + 62, 92, 28)
 
 
+DECO_LAYERS = ("bg", "fg")       # the editor's decoration layers (never collide)
 THEME_BUTTON = pygame.Rect(color_edit_rect("bg").right + 8, FLOOR + 62, 168, 28)
 
 
@@ -5131,6 +5186,12 @@ def _trigger_fields(cfg):
                 ("center", "Around group (0 = its own middle)", "int", (0, GROUP_MAX, 1)),
                 ("time", "Time (seconds)", "float", (0, 10, 0.1)),
                 ("ease", "Easing", "choice", [(True, "Smooth"), (False, "Linear")])]
+    if t == "camera":
+        return [("zoom", "Zoom (1 = normal, 2 = twice as close)", "float", (1.0, 2.0, 0.1)),
+                ("dx", "Shift view X (blocks, + = ahead)", "float", (-10, 10, 0.5)),
+                ("dy", "Shift view Y (blocks, + = up)", "float", (-6, 6, 0.5)),
+                ("time", "Time (seconds)", "float", (0, 10, 0.1)),
+                ("ease", "Easing", "choice", [(True, "Smooth"), (False, "Linear")])]
     if t == "count":
         return [("item", "Counter (item id)", "int", (1, COUNTER_MAX, 1)),
                 ("counts", "Counts", "choice", [("passing", "Passing this trigger"),
@@ -5189,8 +5250,8 @@ class Editor:
         self.cam = 0.0
         self.camy = 0.0              # vertical scroll in pixels (0 = the floor is in view)
         self.tool = "block"
-        self.layer = "main"          # "main" or "bg" (Edit Background mode)
-        self.tab = {"main": 0, "bg": 0}
+        self.layer = "main"          # "main", "bg" (background) or "fg" (foreground)
+        self.tab = {"main": 0, "bg": 0, "fg": 0}
         self.group = 0               # group given to newly placed objects (0 = none)
         self.bg_color = 0            # colour for new background blocks (0 = automatic)
         self.obj_color = 0           # colour for new main-layer blocks / spikes / ramps
@@ -5233,7 +5294,11 @@ class Editor:
         return self.tabs()[self.tab[self.layer]][1]
 
     def layer_cells(self):
-        return self.data.cells if self.layer == "main" else self.data.bg
+        return self.data.cells if self.layer == "main" else self.deco()
+
+    def deco(self, layer=None):
+        """The decoration layer being edited (background or foreground) - or `layer`."""
+        return self.data.fg if (layer or self.layer) == "fg" else self.data.bg
 
     def push_undo(self):
         self.undo.append(self.data.snapshot())
@@ -5277,8 +5342,13 @@ class Editor:
         tools = [t for row in self.cur_tab() for t, _ in row]
         if self.tool not in ("select", "erase") and self.tool not in tools:
             self.tool = tools[0]
-        self.say("Editing the BACKGROUND layer (decoration only)" if layer == "bg"
-                 else "Editing the main layer")
+        self.say({"bg": "Editing the BACKGROUND layer (decoration behind everything)",
+                  "fg": "Editing the FOREGROUND layer (decoration in front of the player)"}
+                 .get(layer, "Editing the main layer"))
+
+    def next_layer(self):
+        """The layer button / B: main -> background -> foreground -> main."""
+        self.set_layer({"main": "bg", "bg": "fg"}.get(self.layer, "main"))
 
     # ---- editing -----------------------------------------------------------
     def place(self, col, row, first):
@@ -5296,8 +5366,8 @@ class Editor:
                     self.say("Checkpoints go in a mode portal's column - they set where "
                              "practice mode puts you there")
                 return
-            if self.layer == "bg":
-                self.data.bg[(col, row)] = (kind, flip, self.group, self.bg_color)
+            if self.layer in DECO_LAYERS:
+                self.deco()[(col, row)] = (kind, flip, self.group, self.bg_color)
             else:
                 kind, flip, colr = self.placed(kind, flip)
                 old = self.data.cells.get((col, row))
@@ -5390,10 +5460,10 @@ class Editor:
 
     def erase(self, col, row, first):
         d = self.data
-        if self.layer == "bg":
-            k = self.covering(d.bg, col, row)
+        if self.layer in DECO_LAYERS:
+            k = self.covering(self.deco(), col, row)
             if k:
-                d.bg.pop(k, None)
+                self.deco().pop(k, None)
             return
         if (col, row) in d.triggers:
             del d.triggers[(col, row)]
@@ -5451,8 +5521,9 @@ class Editor:
         d = self.data
         c0, r0, c1, r1 = self.sel_rect()
         out = []
-        if self.layer == "bg":
-            out += [("bg", c, r, v) for (c, r), v in d.bg.items() if self.in_sel(c, r)]
+        if self.layer in DECO_LAYERS:
+            out += [(self.layer, c, r, v) for (c, r), v in self.deco().items()
+                    if self.in_sel(c, r)]
             return out
         out += [("cell", c, r, v) for (c, r), v in d.cells.items() if self.in_sel(c, r)]
         out += [("text", c, r, v) for (c, r), v in d.texts.items() if self.in_sel(c, r)]
@@ -5468,8 +5539,8 @@ class Editor:
     def remove_items(self, items):
         d = self.data
         for kind, c, r, _ in items:
-            if kind == "bg":
-                d.bg.pop((c, r), None)
+            if kind in DECO_LAYERS:
+                self.deco(kind).pop((c, r), None)
             elif kind == "cell":
                 d.cells.pop((c, r), None)
             elif kind == "text":
@@ -5516,7 +5587,7 @@ class Editor:
             if not (0 <= r < EDIT_ROWS and 0 <= c < MAX_COLS):
                 continue
             v = copy.deepcopy(v)
-            if kind in ("cell", "bg"):
+            if kind in ("cell",) + DECO_LAYERS:
                 if c < SAFE_COLS:
                     continue
                 old = d.cells.get((c, r))
@@ -5524,7 +5595,7 @@ class Editor:
                         and d.coin_count() >= MAX_COINS):
                     skipped += 1                    # (a level has at most MAX_COINS coins)
                     continue
-                (d.cells if kind == "cell" else d.bg)[(c, r)] = v
+                (d.cells if kind == "cell" else self.deco(kind))[(c, r)] = v
             elif kind == "text":
                 d.texts[(c, r)] = v
             elif kind == "trig":
@@ -5595,7 +5666,7 @@ class Editor:
             self.dirty = True
             self.say("Deleted %d objects" % len(items))
         else:
-            where = "background" if self.layer == "bg" else "main"
+            where = {"bg": "background", "fg": "foreground"}.get(self.layer, "main")
             self.say("Nothing on the %s layer in the selection" % where)
 
     def delete_key(self):
@@ -5618,7 +5689,7 @@ class Editor:
             self.say("Nothing here to delete")
 
     def group_sel(self):
-        items = [it for it in self.selected() if it[0] in ("cell", "bg", "text")]
+        items = [it for it in self.selected() if it[0] in ("cell", "text") + DECO_LAYERS]
         if not items:
             self.say("Select some objects first (SELECT tool, V)")
             return
@@ -5627,8 +5698,8 @@ class Editor:
         for kind, c, r, v in items:
             if kind == "cell":
                 d.cells[(c, r)] = (v[0], v[1], g, v[3])
-            elif kind == "bg":
-                d.bg[(c, r)] = (v[0], v[1], g, v[3])
+            elif kind in DECO_LAYERS:
+                self.deco(kind)[(c, r)] = (v[0], v[1], g, v[3])
             else:
                 d.texts[(c, r)] = (v[0], g)
         self.dirty = True
@@ -6263,7 +6334,7 @@ class Editor:
         elif k == pygame.K_g:
             self.group_sel()
         elif k == pygame.K_b:
-            self.set_layer("bg" if self.layer == "main" else "main")
+            self.next_layer()
         elif k == pygame.K_m:
             self.toggle_preview()
         elif k == pygame.K_LEFTBRACKET:
@@ -6307,7 +6378,7 @@ class Editor:
         elif TOP_BUTTONS["group"].collidepoint(pos):
             self.open_modal("group", str(self.group) if self.group else "")
         elif TOP_BUTTONS["layer"].collidepoint(pos):
-            self.set_layer("bg" if self.layer == "main" else "main")
+            self.next_layer()
         elif TOP_BUTTONS["play"].collidepoint(pos):
             self.playtest(here=False)
         elif TOP_BUTTONS["here"].collidepoint(pos):
@@ -6320,9 +6391,9 @@ class Editor:
 
     def pick_color(self, i):
         """Pick the colour for new objects - and recolour the selection."""
-        if self.layer == "bg":
+        if self.layer in DECO_LAYERS:
             self.bg_color = i
-            items = [it for it in self.selected() if it[0] == "bg"] if self.sel else []
+            items = [it for it in self.selected() if it[0] == self.layer] if self.sel else []
         else:
             self.obj_color = i
             items = ([it for it in self.selected() if it[0] == "cell" and it[3][0] in COLORABLE]
@@ -6331,13 +6402,13 @@ class Editor:
             self.push_undo()
             for kind, c, r, v in items:
                 hid = INVISIBLE if (kind == "cell" and v[3] >= INVISIBLE) else 0
-                (self.data.bg if kind == "bg" else self.data.cells)[(c, r)] = \
+                (self.deco(kind) if kind in DECO_LAYERS else self.data.cells)[(c, r)] = \
                     (v[0], v[1], v[2], i + hid)          # (invisible ones stay invisible)
             self.dirty = True
             self.say("Recoloured %d objects" % len(items))
 
     def cur_color(self):
-        return self.bg_color if self.layer == "bg" else self.obj_color
+        return self.bg_color if self.layer in DECO_LAYERS else self.obj_color
 
     def open_color_editor(self, slot=None):
         slot = self.cur_color() if slot is None else slot
@@ -6602,6 +6673,9 @@ class Editor:
             elif sub == "count":
                 t = self.game.micro.render("+1", True, colr)
                 s.blit(t, (cx - t.get_width() // 2, cy - t.get_height() // 2))
+            elif sub == "camera":                         # a little camera
+                pygame.draw.rect(s, colr, (cx - 7, cy - 4, 11, 9), 2)
+                pygame.draw.polygon(s, colr, [(cx + 4, cy), (cx + 8, cy - 4), (cx + 8, cy + 4)])
             elif sub in ("flicker_on", "flicker_off"):
                 on = sub == "flicker_on"
                 pygame.draw.circle(s, colr if on else (90, 90, 70), (cx, cy - 2), 5)
@@ -6712,11 +6786,11 @@ class Editor:
         d = self.data
         rlo, rhi = self.visible_rows()
         rlo -= 1                                    # (tall slopes start below the view)
-        if which == "bg":
-            for (c, r), (kind, flip, grp, colr) in d.bg.items():
+        if which in DECO_LAYERS:
+            for (c, r), (kind, flip, grp, colr) in self.deco(which).items():
                 if lo <= c <= hi and rlo <= r <= rhi:
-                    g.draw_obj(Obj(kind, c, r, flip=flip, color=colr), cam, acc, layer="bg")
-                    if self.layer == "bg":
+                    g.draw_obj(Obj(kind, c, r, flip=flip, color=colr), cam, acc, layer=which)
+                    if self.layer == which:
                         self.draw_group_tag(grp, c * B - cam, self.row_y(r))
             return
         for (c, r), (kind, flip, grp, colr) in d.cells.items():
@@ -6824,18 +6898,18 @@ class Editor:
                                  else (60, 110, 150), 8, 5, 2)
                 lab = g.micro.render("BG: " + dict(THEMES)[th], True, (150, 220, 255))
                 s.blit(lab, (area.x + 4, max(CEIL + 2, area.y + 3)))
-        self.draw_layer("bg", cam, acc, lo, hi)
-        if self.layer == "bg":
+        for which in ("bg", "main", "fg"):        # back to front; the layers you're not
+            if self.layer == which or (which == "bg" and self.layer == "main"):
+                self.draw_layer(which, cam, acc, lo, hi)          # editing are faded
+                continue
             layer = pygame.Surface((W, H), pygame.SRCALPHA)
             g.screen = layer
             try:
-                self.draw_layer("main", cam, acc, lo, hi)
+                self.draw_layer(which, cam, acc, lo, hi)
             finally:
                 g.screen = s
-            layer.set_alpha(70)
+            layer.set_alpha(70 if which == "main" else 110)
             s.blit(layer, (0, 0))
-        else:
-            self.draw_layer("main", cam, acc, lo, hi)
         fin = self.data.finish
         if fin is not None and lo <= fin <= hi:
             fx = fin * B - cam
@@ -6866,9 +6940,9 @@ class Editor:
                 try:
                     for kind, dc, dr, v in self.clip["items"]:
                         c, rr = col + dc, row + dr
-                        if kind in ("cell", "bg"):
+                        if kind in ("cell",) + DECO_LAYERS:
                             g.draw_obj(Obj(v[0], c, rr, flip=v[1], color=v[3]), cam, acc,
-                                       layer="bg" if kind == "bg" else "main")
+                                       layer=kind if kind in DECO_LAYERS else "main")
                         elif kind == "text":
                             g.draw_text_obj(TextObj(c, rr, v[0]), cam)
                         elif kind == "trig":
@@ -6888,12 +6962,12 @@ class Editor:
                 draw_dashed_rect(s, box, (120, 255, 160), 7, 4, 2)
             elif tool in CELL_TOOLS:
                 kind, flip = TOOL_CELL[tool]
-                if self.layer == "bg":
+                if self.layer in DECO_LAYERS:
                     colr = self.bg_color
                 else:
                     kind, flip, colr = self.placed(kind, flip)
                 g.draw_obj(Obj(kind, col, row, flip=flip, color=colr), cam, acc,
-                           layer="bg" if self.layer == "bg" else "main")
+                           layer=self.layer)
                 pygame.draw.rect(s, (255, 255, 255), r, 2)
             elif tool == "erase":
                 pygame.draw.rect(s, (255, 80, 80), r, 3)
@@ -6903,8 +6977,9 @@ class Editor:
                 pygame.draw.rect(s, (255, 255, 255), pygame.Rect(r.x, CEIL, B, FLOOR - CEIL), 2)
 
         s.set_clip(None)
-        if self.layer == "bg":
-            t = g.font.render("EDIT BACKGROUND", True, (255, 230, 90))
+        if self.layer in DECO_LAYERS:
+            t = g.font.render("EDIT " + ("FOREGROUND" if self.layer == "fg" else "BACKGROUND"),
+                              True, (255, 230, 90))
             s.blit(t, (W - t.get_width() - 12, FLOOR - 28))
         self.draw_panels(mx, my)
         self.game.present()
@@ -6938,16 +7013,17 @@ class Editor:
             for i in range(COLOR_SLOTS):
                 r = swatch_rect(i, self.layer)
                 pygame.draw.rect(s, bg_fill(acc0, i, pal) if self.layer == "bg"
-                                 else slot_color(pal, i, acc0), r, border_radius=5)
+                                 else slot_color(pal, i, acc0), r, border_radius=5)   # (fg:
+                #                                                     its real colours)
                 on = i == self.cur_color()
                 pygame.draw.rect(s, (255, 230, 90) if on else (60, 68, 120), r, 3 if on else 1,
                                  border_radius=5)
                 if i == 0:
-                    t = g.micro.render("AUTO", True, (10, 10, 20) if self.layer == "main"
+                    t = g.micro.render("AUTO", True, (10, 10, 20) if self.layer != "bg"
                                        else (255, 255, 255))
                     s.blit(t, (r.centerx - t.get_width() // 2, r.centery - t.get_height() // 2))
                 if r.collidepoint((mx, my)):
-                    hover_tool = "color" if self.layer == "bg" else "objcolor"
+                    hover_tool = "color" if self.layer in DECO_LAYERS else "objcolor"
             er = color_edit_rect(self.layer)
             self.draw_button(er, "EDIT COLOUR", active=er.collidepoint((mx, my)),
                              color=(255, 230, 90), font=g.micro)
@@ -7009,8 +7085,9 @@ class Editor:
                          color=(255, 150, 230))
         self.draw_button(TOP_BUTTONS["group"], "GROUP %s" % (self.group or "-"),
                          active=bool(self.group), color=(255, 230, 90))
-        self.draw_button(TOP_BUTTONS["layer"], "EDIT BG", active=self.layer == "bg",
-                         color=(255, 230, 90))
+        self.draw_button(TOP_BUTTONS["layer"], {"bg": "LAYER BG", "fg": "LAYER FG"}.get(
+            self.layer, "LAYER"), active=self.layer in DECO_LAYERS, color=(255, 230, 90),
+            font=self.game.micro if self.layer in DECO_LAYERS else None)
         self.draw_button(TOP_BUTTONS["play"], "PLAY", color=(90, 230, 120))
         self.draw_button(TOP_BUTTONS["here"], "PLAY HERE", color=(90, 230, 120))
         self.draw_button(TOP_BUTTONS["invis"], "INVIS", active=self.invis,
@@ -9460,10 +9537,11 @@ class Game:
         level whose ceiling fits on screen never moves (camy stays 0)."""
         lv = self.level
         top = max(0.0, CEIL - lv.ceil_y)              # how far up the view can go
+        shift = getattr(lv, "cam_dy", 0.0) * B         # (camera triggers: + = look up)
         if top <= 0:
-            self.camy = 0.0
+            self.camy = shift
             return
-        target = max(0.0, min(top, H * 0.48 - self.player.y))
+        target = max(0.0, min(top, H * 0.48 - self.player.y)) + shift
         if snap:
             self.camy = target
         else:
@@ -10632,8 +10710,8 @@ class Game:
 
         s = self.screen
         p = self.player
-        cam = p.x - CAM_OFFSET
         lv = self.level
+        cam = p.x - CAM_OFFSET + lv.cam_dx * B           # (camera triggers shift the view)
         camy = self.camy
         self.view_ceil = lv.ceil_y
         self.tints = lv.group_tints() if lv.pulses else {}
@@ -10747,6 +10825,15 @@ class Game:
                     self.hitbox_queue.append(((0, 255, 0), "rect",
                                               pl.rect().move(-int(cam), int(camy))))
 
+        # foreground layer (decoration in front of the player)
+        for c in range(c0, c1):
+            for o in lv.fg_cols.get(c, ()):
+                if not o.hidden and r_lo <= o.row <= r_hi:
+                    self.draw_obj(o, cam, acc, layer="fg")
+        for o in lv.fg_dyn:
+            if not o.hidden and -B < o.rect.x - cam < W + B:
+                self.draw_obj(o, cam, acc, layer="fg")
+
         for hb in self.hitbox_queue:            # hitboxes: over everything else
             self.draw_hitbox(hb)
         self.hitbox_queue = []
@@ -10765,6 +10852,14 @@ class Game:
             s.blit(veil, (0, 0))
 
         self.draw_light(p.x - cam, p.y + camy)
+        if lv.cam_zoom > 1.001:                 # camera trigger zoom: around the player
+            z = lv.cam_zoom
+            px, py = p.x - cam, p.y + camy
+            vw, vh = int(W / z), int(H / z)
+            vx = int(max(0, min(W - vw, px - px / z)))
+            vy = int(max(0, min(H - vh, py - py / z)))
+            view = pygame.transform.smoothscale(s.subsurface((vx, vy, vw, vh)), (W, H))
+            s.blit(view, (0, 0))
         self.draw_hud(acc)
         if self.paused:
             self.draw_pause()
@@ -11716,8 +11811,11 @@ class Game:
         def box():
             return [(sx, sy), (sx + B, sy), (sx + B, sy + B), (sx, sy + B)]
 
-        if layer == "bg":     # background layer: soft, outline-free decoration
-            fill = bg_fill(acc, o.color, self.palette)
+        if layer in ("bg", "fg"):     # decoration layers: soft, outline-free
+            if layer == "fg":           # (foreground: its real colour, a little darker)
+                fill = tuple(int(v * 0.8) for v in slot_color(self.palette, o.color, acc))
+            else:
+                fill = bg_fill(acc, o.color, self.palette)
             if tint:
                 fill = mix(fill, tint[0], tint[1])
             if k == "block":
