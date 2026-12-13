@@ -1888,6 +1888,7 @@ def level_to_data(level, name):
     d.zones = [list(z) for z in getattr(level, "theme_zones", [])]
     d.start_pos = getattr(level, "start_pos", None)
     d.portal_rows = dict(getattr(level, "portal_rows", {}))
+    d.portal_looks = dict(getattr(level, "portal_look", {}))
     d.palette = list(level.palette)
     for t in level.texts:
         d.texts[(t.col, t.row)] = (t.text, t.group, t.size, t.front)
@@ -8848,7 +8849,7 @@ class Game:
             items.append({"type": "new", "name": "+ NEW LEVEL", "sub": "Start with an empty course",
                           "tag": "CREATE", "col": (90, 230, 120), "modes": [], "best": None})
             items.append({"type": "templates", "name": "COPY A LEVEL",
-                          "sub": "Use a built-in or imported level as a starting point",
+                          "sub": "Use a built-in, main or imported level as a starting point",
                           "tag": "TEMPLATE", "col": (120, 200, 255), "modes": [], "best": None})
             if SERVER_ON:
                 items.append({"type": "myonline", "name": "MY ONLINE LEVELS",
@@ -8863,7 +8864,8 @@ class Game:
                               "col": DIFF_COLOR["AUTO" if plays_itself(d) else "CUSTOM"],
                               "modes": d.mode_list(), "best": None})
         else:
-            defs = list(LEVELS) + [custom_def(d, "OTHER") for d in load_custom_levels(OTHER_DIR)]
+            defs = (list(LEVELS) + self.load_main_levels()        # built-in + main levels
+                    + [custom_def(d, "OTHER") for d in load_custom_levels(OTHER_DIR)])
             for ld in defs:
                 items.append({"type": "template", "level": ld, "name": ld.title,
                               "sub": "Copy this level into the editor",
@@ -10823,8 +10825,8 @@ class Game:
                                "ENTER: edit   C: copy   E: export   U: upload"
                                "   DELETE: remove   ESC: back")
             else:
-                self.draw_list("COPY A LEVEL", "pick a built-in or imported level to use as a "
-                               "template",
+                self.draw_list("COPY A LEVEL", "pick a built-in, main or imported level to use "
+                               "as a template",
                                "ENTER / click: copy into the editor    drag a .json here to "
                                "import it    ESC: back")
             return
