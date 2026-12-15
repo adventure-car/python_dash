@@ -132,6 +132,10 @@ Level editor
                          PORTALS  SPEED  TRIGGERS (move, reveal, lights, particle,
                          pulse, rotate, count, camera: zoom 0.1-2 / shift the view,
                          grow: make a group bigger / smaller - hitboxes too)
+  D BLOCK (OBJECTS tab): click a block or slope to put a D block on it - the wave
+  slides along it like the floor / ceiling instead of dying (it still dies flying into
+  its side, and spikes still kill).  Invisible in play; a "D" badge in the editor.
+  Right click with the D BLOCK tool takes it off again.
   Text boxes: UP/DOWN sets the size (0.5-4x), TAB puts it in front of the player
   (the foreground layer has a TEXT tool too).
   (every pad and orb has an invisible "I-" version)
@@ -490,7 +494,7 @@ class Obj:
     `group` (0 = none) lets move / reveal triggers act on it; ox/oy is how far a
     move trigger has pushed it (pixels) and `hidden` is set by reveal triggers."""
     __slots__ = ("kind", "col", "row", "flip", "up", "val", "rect", "base", "group",
-                 "ox", "oy", "hidden", "color", "ang", "base_kind", "scale")
+                 "ox", "oy", "hidden", "color", "ang", "base_kind", "scale", "dmark")
 
     def __init__(self, kind, col, row=0, flip=False, up=False, val=1.0, group=0, color=0):
         self.kind, self.col, self.row, self.flip, self.up = kind, col, row, flip, up
@@ -498,6 +502,7 @@ class Obj:
         self.group = group
         self.color = color          # colour slot: 0 = auto, 1-10 = the level's palette
         self.scale = 1.0            # grow / shrink triggers (its picture and hitbox)
+        self.dmark = False          # a D block is on it: the wave slides along it
         self.ox = self.oy = 0.0
         self.ang = 0.0              # degrees, set by rotate triggers (counter-clockwise)
         self.base_kind = kind
@@ -1616,6 +1621,8 @@ class LevelData:
         self.portals = {}    # col -> mode
         self.speeds = {}     # col -> speed multiplier
         self.portal_looks = {}  # "mode:230" -> "grav_down": a portal drawn as another kind
+        self.dmarks = set()     # (col,row) of objects with a D block on them (the wave
+        #                         slides along them instead of dying; invisible in play)
         self.portal_rows = {}   # "mode:56" / "grav:" / "speed:" / "dual:" -> row it is
         #                         drawn at (portals not in here are placed automatically)
         self.finish = None   # column of the finish line (None = automatic)
@@ -1629,13 +1636,14 @@ class LevelData:
         return copy.deepcopy((self.cells, self.bg, self.fg, self.texts, self.triggers,
                               self.gravs, self.portals, self.speeds, self.finish, self.start_mode,
                               self.name, self.description, self.music, self.theme,
-                              self.palette, self.zones, self.start_pos, self.portal_rows))
+                              self.palette, self.zones, self.start_pos, self.portal_rows,
+                              self.dmarks))
 
     def restore(self, snap):
         (self.cells, self.bg, self.fg, self.texts, self.triggers, self.gravs, self.portals,
          self.speeds, self.finish, self.start_mode, self.name, self.description,
          self.music, self.theme, self.palette, self.zones,
-         self.start_pos, self.portal_rows) = copy.deepcopy(snap)
+         self.start_pos, self.portal_rows, self.dmarks) = copy.deepcopy(snap)
 
     def portal_keys(self):
         """ "kind:col" of every portal in the level."""
@@ -1693,7 +1701,9 @@ class LevelData:
         lv.sections = [(self.start_mode, 0)] + [
             (m, c) for c, m in sorted(self.portals.items()) if c > 0]
         for (c, r), (kind, flip, grp, colr) in self.cells.items():
-            lv._add(Obj(kind, c, r, flip=flip, group=grp, color=colr))
+            o = Obj(kind, c, r, flip=flip, group=grp, color=colr)
+            o.dmark = (c, r) in self.dmarks
+            lv._add(o)
         lv.palette = [tuple(p) for p in self.palette]
         for (c, r), (kind, flip, grp, colr) in self.bg.items():
             lv.bg_objs.append(Obj(kind, c, r, flip=flip, group=grp, color=colr))
@@ -1747,6 +1757,9 @@ class LevelData:
         looks = {k: v for k, v in self.portal_looks.items() if k in self.portal_keys()}
         if looks:
             j["portal_looks"] = looks
+        marks = sorted(m for m in self.dmarks if m in self.cells)
+        if marks:
+            j["d_blocks"] = [list(m) for m in marks]
         if self.difficulty:
             j["difficulty"] = self.difficulty
         if [tuple(p) for p in self.palette] != DEFAULT_PALETTE:
@@ -1825,6 +1838,13 @@ class LevelData:
                         and isinstance(r, (int, float)) and not isinstance(r, bool) \
                         and 0 <= r < EDIT_ROWS:
                     d.portal_rows["%s:%d" % (kind, int(c))] = r     # (x.5 = between rows)
+        for m in j.get("d_blocks") or []:
+            try:
+                c, r = int(m[0]), int(m[1])
+            except (TypeError, ValueError, IndexError):
+                continue
+            if 0 <= c < MAX_COLS and 0 <= r < EDIT_ROWS:
+                d.dmarks.add((c, r))
         pl = j.get("portal_looks")
         if isinstance(pl, dict):
             for k, v in pl.items():
@@ -1883,6 +1903,8 @@ def level_to_data(level, name):
             d.speeds[o.col] = o.val
         else:
             d.cells[(o.col, o.row)] = (o.kind, o.flip, o.group, o.color)
+            if o.dmark:
+                d.dmarks.add((o.col, o.row))
     for o in level.bg_objs:
         d.bg[(o.col, o.row)] = (o.kind, o.flip, o.group, o.color)
     for o in getattr(level, "fg_objs", []):
@@ -3591,8 +3613,8 @@ class Player:
                 if hit is None:
                     continue
                 ramp = o.kind != "block"
-                if mode == "wave":                  # the wave dies on any block or ramp
-                    game.kill()
+                if mode == "wave" and not o.dmark:  # the wave dies on any block or ramp
+                    game.kill()                     # (unless it has a D block on it)
                     return
                 top_pen, bot_pen = hit
                 lift = (self.speed * ramp_steepness(o.kind) + STEP_TOL) if ramp else climb
@@ -3626,7 +3648,7 @@ class Player:
             if hit is None:
                 continue
             ramp = o.kind != "block"
-            if mode == "wave" and not game.noclip:
+            if mode == "wave" and not game.noclip and not o.dmark:
                 game.kill()
                 return
             top_pen, bot_pen = hit
@@ -5040,7 +5062,7 @@ TAB_DEFS = {
     "main": [
         ("OBJECTS", [[("block", "BLOCK"), ("spike", "SPIKE ^"), ("spike_d", "SPIKE v"),
                       ("spike_l", "SPIKE <"), ("spike_r", "SPIKE >"), ("coin", "COIN"),
-                      ("text", "TEXT")], []]),
+                      ("text", "TEXT"), ("dmark", "D BLOCK")], []]),
         ("SLOPES", SLOPE_ROWS),
         ("PADS", [[(k, l) for k, l in _PAD_LABELS],
                   [("i" + k, "I-" + l) for k, l in _PAD_LABELS]]),
@@ -5084,6 +5106,8 @@ TOOL_HELP = {
     "portal:miniwave": "Mini wave portal: a smaller wave that moves twice as steeply",
     "ramp_tl": "Ramp: top-left half", "ramp_tr": "Ramp: top-right half",
     "ramp_bl": "Ramp: bottom-left half (downhill)", "ramp_br": "Ramp: bottom-right half (uphill)",
+    "dmark": "D block - put it on a block or slope: the wave slides along it instead of "
+             "dying  (spikes still kill; invisible in play; right click removes it)",
     "coin": "Coin - collect them all in normal mode", "text": "Text box - click to type  (in the box: UP/DOWN size, TAB in front / behind)",
     "trig:move": "Move trigger - moves a group when you pass it",
     "trig:reveal": "Reveal trigger - makes a group appear (or disappear)",
@@ -5473,6 +5497,15 @@ class Editor:
             return
         if tool == "erase":
             self.erase(col, row, first)
+        elif tool == "dmark":                    # D block: marks the object it's put on
+            if self.layer != "main":
+                return
+            k = self.covering(d.cells, col, row)
+            if k:
+                d.dmarks.add(k)             # (only blocks / slopes use it: spikes still kill)
+            elif first:
+                self.say("Put the D block on an object - on a block or slope the wave "
+                         "slides along it")
         elif tool in CELL_TOOLS:
             if col < SAFE_COLS:
                 return
@@ -5578,6 +5611,9 @@ class Editor:
 
     def erase(self, col, row, first):
         d = self.data
+        if self.tool == "dmark" and self.layer == "main":   # right click: just the D block
+            d.dmarks.discard(self.covering(d.cells, col, row))
+            return
         if self.layer in DECO_LAYERS:
             k = self.covering(self.deco(), col, row)
             if k:
@@ -5590,7 +5626,9 @@ class Editor:
         elif (col, row) in d.texts:
             del d.texts[(col, row)]
         elif self.covering(d.cells, col, row):
-            del d.cells[self.covering(d.cells, col, row)]
+            k = self.covering(d.cells, col, row)
+            del d.cells[k]
+            d.dmarks.discard(k)                   # (its D block goes with it)
         elif first:                       # column objects only on the first click
             if col in d.portals:
                 del d.portals[col]
@@ -5649,6 +5687,7 @@ class Editor:
                         if self.in_sel(c, r) and text_parts(v)[3]]
             return out
         out += [("cell", c, r, v) for (c, r), v in d.cells.items() if self.in_sel(c, r)]
+        out += [("dmark", c, r, True) for (c, r) in d.dmarks if self.in_sel(c, r)]
         out += [("text", c, r, v) for (c, r), v in d.texts.items() if self.in_sel(c, r)]
         out += [("trig", c, r, dict(v)) for (c, r), v in d.triggers.items()
                 if self.in_sel(c, r)]
@@ -5666,6 +5705,8 @@ class Editor:
                 self.deco(kind).pop((c, r), None)
             elif kind == "cell":
                 d.cells.pop((c, r), None)
+            elif kind == "dmark":
+                d.dmarks.discard((c, r))
             elif kind == "text":
                 d.texts.pop((c, r), None)
             elif kind == "trig":
@@ -5719,6 +5760,8 @@ class Editor:
                     skipped += 1                    # (a level has at most MAX_COINS coins)
                     continue
                 (d.cells if kind == "cell" else self.deco(kind))[(c, r)] = v
+            elif kind == "dmark":
+                d.dmarks.add((c, r))
             elif kind == "text":
                 d.texts[(c, r)] = v
             elif kind == "trig":
@@ -6758,8 +6801,20 @@ class Editor:
         t = (font or g.small).render(text, True, (255, 255, 255))
         s.blit(t, (rect.centerx - t.get_width() // 2, rect.centery - t.get_height() // 2))
 
+    def draw_dmark(self, x, y):
+        """The little "D" badge on an object with a D block."""
+        s = self.game.screen
+        box = pygame.Rect(int(x), int(y), 14, 14)
+        pygame.draw.rect(s, (20, 70, 40), box, border_radius=3)
+        pygame.draw.rect(s, (120, 255, 160), box, 1, border_radius=3)
+        t = self.game.micro.render("D", True, (190, 255, 200))
+        s.blit(t, t.get_rect(center=box.center))
+
     def draw_icon(self, tool, cx, cy):
         s = self.game.screen
+        if tool == "dmark":
+            self.draw_dmark(cx - 7, cy - 7)
+            return
         if tool == "block":
             r = pygame.Rect(0, 0, 22, 22)
             r.center = (cx, cy)
@@ -6943,6 +6998,8 @@ class Editor:
             if lo <= c <= hi and rlo <= r <= rhi:
                 g.draw_obj(Obj(kind, c, r, flip=flip, color=colr), cam, acc)
                 self.draw_group_tag(grp, c * B - cam, self.row_y(r))
+                if (c, r) in d.dmarks:                  # a D block on it (editor only)
+                    self.draw_dmark(c * B - cam + B - 15, self.row_y(r) + 1)
         for c, up in d.gravs.items():
             if lo <= c <= hi:
                 g.draw_obj(Obj("grav", c, 0, up=up), cam, acc)
@@ -7112,7 +7169,7 @@ class Editor:
                 pygame.draw.rect(s, (255, 255, 255), r, 2)
             elif tool == "erase":
                 pygame.draw.rect(s, (255, 80, 80), r, 3)
-            elif tool in ("select", "text") or tool.startswith(("trig:", "light:")):
+            elif tool in ("select", "text", "dmark") or tool.startswith(("trig:", "light:")):
                 pygame.draw.rect(s, (255, 230, 90) if tool == "select" else (255, 255, 255), r, 2)
             else:
                 pygame.draw.rect(s, (255, 255, 255), pygame.Rect(r.x, CEIL, B, FLOOR - CEIL), 2)
