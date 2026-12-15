@@ -2593,7 +2593,7 @@ def build_golden_vault(lv):
         lv.coin(c, r)
     lv.theme = "vault"                  # gold everything, vault doors and stacks of gold
     lv.text(2, 6, "GOLDEN VAULT")
-    lv.text(lv.end_col - 7, 5, "Vault cracked!")
+    lv.text(lv.end_col - 7, 5, "Vault Breached!")
 
 
 # --------------------------------------------------------------------------
