@@ -228,7 +228,7 @@ def net_request(method, url, data=None, headers=None, timeout=15):
 # --------------------------------------------------------------------------
 # Constants
 # --------------------------------------------------------------------------
-GAME_VERSION = "0.9.6"      # shown on the home screen, the pause menu and the launcher
+GAME_VERSION = "0.9.7"      # shown on the home screen, the pause menu and the launcher
 MAX_COINS = 5               # coins one level can have (more are left out when it loads)
 W, H = 960, 540
 FPS = 60
@@ -3838,38 +3838,95 @@ PALETTES = {
     "whitelotl": ((246, 244, 250), (255, 150, 185)),
     "purplelotl": ((180, 115, 250), (115, 55, 215)),
 }
-# per mode: (id, name, palette, style, unlock).  unlock: None = free, a level name = beat
-# that level, "TOP1" = beat the Top 1 demon, "COINS_MAIN:n" / "COINS_USER:n" = collect n
-# coins in main levels / in user-made (downloaded) levels
-_COMMON = [("classic", "Classic", "classic", "classic", None),
-           ("inferno", "Inferno", "inferno", "classic", None),
-           ("ocean", "Ocean", "ocean", "classic", None),
-           ("royal", "Royal", "royal", "classic", None),
-           ("bubblegum", "Bubblegum", "bubblegum", "classic", None),
-           ("mono", "Mono", "mono", "classic", None)]
-_SPECIAL = {
-    "cube": [("grin", "Grin", "toxic", "grin", "Warm Up"),
-             ("visor", "Visor", "inferno", "visor", "Turbo Charge"),
-             ("crown", "Crown", "crown", "crown", "TOP1")],      # beat the Top 1 demon
-    "ship": [("jet", "Jet", "mono", "jet", "Sky High"),
-             ("axolotl", "Pink Axolotl", "axolotl", "axolotl", "Axolotl Lagoon"),
-             ("axo_yellow", "Yellow Axolotl", "yellowlotl", "axolotl", "COINS_MAIN:5"),
-             ("axo_blue", "Blue Axolotl", "skylotl", "axolotl", "COINS_MAIN:15"),
-             ("axo_white", "White Axolotl", "whitelotl", "axolotl", "COINS_USER:5"),
-             ("axo_purple", "Purple Axolotl", "purplelotl", "axolotl", "COINS_USER:15")],
-    "ball": [("swirl", "Swirl", "royal", "swirl", "Flip Side")],
-    "ufo": [("alien", "Alien", "toxic", "alien", "Sky High")],
-    "wave": [("dart", "Neon Dart", "ocean", "dart", "Neon Gauntlet"),
-             ("dolphin", "Dolphin", "dolphin", "dolphin", "Dolphin Bay")],
-    "robot": [("antenna", "Antenna Bot", "inferno", "antenna", "Inferno Circuit"),
-              ("puppy", "Puppy Bot", "puppy", "puppy", "Backyard Pups")],
-    "spider": [("eyes", "Many Eyes", "royal", "eyes", "Robot Factory"),
-               ("crystal", "Crystal Monster", "crystal", "crystal", "Crystal Caverns")],
-    "swing": [("heli", "Heli", "mono", "heli", "Abyss Drift"),
-              ("axocopter", "Axo-Copter", "bluelotl", "axocopter", "Chopper City")],
+# Skins are grouped by TYPE (a drawing style) per game mode, and each type comes in one
+# or more COLOURS.  A colour: (id, colour name, palette, unlock).  unlock: None = free,
+# a level name = beat that level, "TOP1" = beat the Top 1 demon, "COINS_MAIN:n" /
+# "COINS_USER:n" = collect n coins in main / user-made levels, or a task (see
+# SKIN_TASKS): "BEATN:n", "ALL:<difficulty>", "DEMONS:n", "TOP:n", "UPLOADS:n".
+# (The ids are the same as before skins had types, so equipped skins carry over.)
+_DEFAULT = ("default", "Default", "classic",
+            [("classic", "Classic", "classic", None), ("inferno", "Inferno", "inferno", None),
+             ("ocean", "Ocean", "ocean", None), ("royal", "Royal", "royal", None),
+             ("bubblegum", "Bubblegum", "bubblegum", None), ("mono", "Mono", "mono", None)])
+
+
+def _striped(mode):
+    """The Striped skin (the last six modes): red, orange, yellow and blue, each unlocked
+    by a task."""
+    t = SKIN_TASKS[mode]
+    return ("striped", "Striped", "striped",
+            [("striped_red", "Red", "red", t[0]), ("striped_orange", "Orange", "orange", t[1]),
+             ("striped_yellow", "Yellow", "yellow", t[2]), ("striped_blue", "Blue", "blue", t[3])])
+
+
+# the Striped colours' tasks, per mode: red, orange, yellow, blue
+SKIN_TASKS = {
+    "ball": ["BEATN:5", "ALL:HARD", "UPLOADS:1", "TOP:10"],
+    "ufo": ["BEATN:10", "COINS_MAIN:25", "UPLOADS:2", "TOP:5"],
+    "wave": ["BEATN:15", "ALL:INSANE", "DEMONS:1", "TOP:3"],
+    "robot": ["BEATN:20", "UPLOADS:3", "DEMONS:2", "ALL:DEMON"],
+    "spider": ["COINS_MAIN:35", "ALL:INSANE", "UPLOADS:5", "TOP:2"],
+    "swing": ["BEATN:25", "COINS_USER:20", "DEMONS:3", "ALL:DEMON"],
 }
-SKINS = {m: [dict(id=i, name=n, a=PALETTES[pal][0], b=PALETTES[pal][1], style=st, unlock=u)
-             for i, n, pal, st, u in _COMMON + _SPECIAL[m]] for m in MODE_ORDER}
+PALETTES.update({"red": ((235, 60, 60), (255, 215, 120)),
+                 "orange": ((255, 150, 40), (255, 240, 200)),
+                 "yellow": ((255, 220, 60), (150, 90, 20)),
+                 "blue": ((70, 140, 255), (210, 235, 255))})
+SKIN_TYPES = {
+    "cube": [_DEFAULT,
+             ("grin", "Grin", "grin", [("grin", "Toxic", "toxic", "Warm Up")]),
+             ("visor", "Visor", "visor", [("visor", "Inferno", "inferno", "Turbo Charge")]),
+             ("crown", "Crown", "crown", [("crown", "Royal Gold", "crown", "TOP1")])],
+    "ship": [_DEFAULT,
+             ("jet", "Jet", "jet", [("jet", "Mono", "mono", "Sky High")]),
+             ("axolotl", "Axolotl", "axolotl",
+              [("axolotl", "Pink", "axolotl", "Axolotl Lagoon"),
+               ("axo_yellow", "Yellow", "yellowlotl", "COINS_MAIN:5"),
+               ("axo_blue", "Blue", "skylotl", "COINS_MAIN:15"),
+               ("axo_white", "White", "whitelotl", "COINS_USER:5"),
+               ("axo_purple", "Purple", "purplelotl", "COINS_USER:15")])],
+    "ball": [_DEFAULT, ("swirl", "Swirl", "swirl", [("swirl", "Royal", "royal", "Flip Side")]),
+             _striped("ball")],
+    "ufo": [_DEFAULT, ("alien", "Alien", "alien", [("alien", "Toxic", "toxic", "Sky High")]),
+            _striped("ufo")],
+    "wave": [_DEFAULT,
+             ("dart", "Neon Dart", "dart", [("dart", "Ocean", "ocean", "Neon Gauntlet")]),
+             ("dolphin", "Dolphin", "dolphin", [("dolphin", "Grey", "dolphin", "Dolphin Bay")]),
+             _striped("wave")],
+    "robot": [_DEFAULT,
+              ("antenna", "Antenna Bot", "antenna",
+               [("antenna", "Inferno", "inferno", "Inferno Circuit")]),
+              ("puppy", "Puppy Bot", "puppy", [("puppy", "Puppy", "puppy", "Backyard Pups")]),
+              _striped("robot")],
+    "spider": [_DEFAULT,
+               ("eyes", "Many Eyes", "eyes", [("eyes", "Royal", "royal", "Robot Factory")]),
+               ("crystal", "Crystal Monster", "crystal",
+                [("crystal", "Crystal", "crystal", "Crystal Caverns")]),
+               _striped("spider")],
+    "swing": [_DEFAULT, ("heli", "Heli", "heli", [("heli", "Mono", "mono", "Abyss Drift")]),
+              ("axocopter", "Axo-Copter", "axocopter",
+               [("axocopter", "Blue", "bluelotl", "Chopper City")]),
+              _striped("swing")],
+}
+# every colour of every type, per mode, in order (what gets equipped / saved)
+SKINS = {m: [dict(id=i, name=(tn if len(cols) == 1 else "%s (%s)" % (tn, cn)), type=tid,
+                  type_name=tn, color=cn, a=PALETTES[pal][0], b=PALETTES[pal][1], style=st,
+                  unlock=u)
+             for tid, tn, st, cols in SKIN_TYPES[m] for i, cn, pal, u in cols]
+         for m in MODE_ORDER}
+
+
+SKIN_TASK_KINDS = ("BEATN", "ALL", "DEMONS", "TOP", "UPLOADS")
+
+
+def skin_types(mode):
+    """[(type id, type name, [its colours])] for a game mode, in order."""
+    out = []
+    for sk in SKINS[mode]:
+        if not out or out[-1][0] != sk["type"]:
+            out.append((sk["type"], sk["type_name"], []))
+        out[-1][2].append(sk)
+    return out
 
 
 def coin_unlock(u):
@@ -4282,6 +4339,18 @@ def _shrunk(s, f, draw):
 
 
 def make_sprite(p, skin=None):
+    if skin and skin["style"] == "striped":         # the classic look, with stripes
+        base = make_sprite(p, dict(skin, style="classic"))
+        a = tuple(skin["a"])
+        mask = pygame.mask.from_threshold(base, a + (255,), (6, 6, 6, 255))
+        stripes = pygame.Surface((64, 64), pygame.SRCALPHA)
+        dark = tuple(int(v * 0.55) for v in a)
+        for x in range(-64, 128, 11):
+            pygame.draw.line(stripes, dark, (x, 0), (x + 64, 64), 4)
+        stripes.blit(mask.to_surface(setcolor=(255, 255, 255, 255), unsetcolor=(0, 0, 0, 0)),
+                     (0, 0), special_flags=pygame.BLEND_RGBA_MIN)
+        base.blit(stripes, (0, 0))
+        return base
     s = pygame.Surface((64, 64), pygame.SRCALPHA)
     m, k = p.mode, INK
     a, b = (skin["a"], skin["b"]) if skin else (PRIMARY, SECONDARY)
@@ -7546,8 +7615,8 @@ class Game:
             store_current(None)      # not that account any more: sign in again
         self.check_top1()            # (keeps the Crown if you beat the Top 1 earlier)
         self.skin_mode = 0           # SKINS screen: which game-mode tab
-        self.skin_scroll = 0         # SKINS screen: first card shown
-        self.skin_sel = 0
+        self.skin_type = 0           # SKINS screen: highlighted skin type ...
+        self.skin_color = 0          # ... and colour
         self.ocean = None            # cached underwater gradient
         self.sea = None              # cached open-ocean gradient
         self.city = None             # cached night sky + skyline layers
@@ -11127,7 +11196,106 @@ class Game:
         need = coin_unlock(u)
         if need:
             return self.coin_count(need[0]) >= need[1]
+        if isinstance(u, str) and u.split(":")[0] in SKIN_TASK_KINDS:
+            return self.task_done(u)
         return u is None or self.level_beaten(u)
+
+    # ---- skin tasks ("BEATN:5", "ALL:HARD", "DEMONS:2", "TOP:10", "UPLOADS:3") ----------
+    def task_done(self, task):
+        """A task for a skin colour - kept for good once done (in the save's unlocks), so
+        it stays unlocked even if the ranks or the main levels change later."""
+        u = self.save.get("__unlocks__")
+        if isinstance(u, dict) and u.get("task:" + task):
+            return True
+        have, need = self.task_progress(task)
+        if have < need:
+            return False
+        u = dict(u) if isinstance(u, dict) else {}
+        u["task:" + task] = True
+        self.save["__unlocks__"] = u
+        write_save(self.save)
+        return True
+
+    def beaten_keys(self):
+        """Save keys of the levels you've beaten (100%) - not your own levels."""
+        return {k for k, v in self.save.items()
+                if isinstance(v, (int, float)) and not isinstance(v, bool) and v >= 100
+                and not k.startswith(("__", "custom:")) and "#" not in k}
+
+    def level_difficulties(self):
+        """Save key -> difficulty of every level the game knows (built-in, main,
+        downloaded)."""
+        out = {d.key: d.difficulty for d in LEVELS}
+        for lst in getattr(self, "tab_lists", [])[:4]:
+            for d in lst:
+                if getattr(d, "key", None):
+                    out.setdefault(d.key, d.difficulty)
+        return out
+
+    def main_levels_of(self, diff):
+        """Every main level (built-in or in main_levels/) of a difficulty."""
+        out = [d for d in LEVELS if d.difficulty == diff]
+        out += [d for d in getattr(self, "main_by_name", {}).values() if d.difficulty == diff]
+        return out
+
+    def ranked_beaten(self, r):
+        """You've beaten this level from the hardest-levels list."""
+        if r.get("kind") == "online":
+            if not hasattr(self, "other"):
+                return False
+            found = self.find_online(r["id"])
+            return bool(found) and self.save.get("other:" + found["file"], 0) >= 100
+        return self.level_beaten(r["id"])
+
+    def my_upload_count(self):
+        """How many of your levels are online or main levels (needs the Online list)."""
+        if not self.account or self.online.get("status") != "ok":
+            return 0
+        me = account_key(self.account)
+        n = sum(1 for lv in self.online.get("levels", [])
+                if account_key(lv.get("author") or "") == me)
+        n += sum(1 for d in getattr(self, "main_by_name", {}).values()
+                 if account_key(getattr(d, "author", "") or "") == me)
+        return n
+
+    def task_progress(self, task):
+        """(how far you are, what's needed) for a task."""
+        kind, _, arg = task.partition(":")
+        if kind == "BEATN":
+            return len(self.beaten_keys()), int(arg)
+        if kind == "ALL":
+            lv = self.main_levels_of(arg)
+            done = sum(1 for d in lv if self.save.get(d.key, 0) >= 100)
+            return done, max(1, len(lv))
+        if kind == "DEMONS":
+            diffs = self.level_difficulties()
+            return sum(1 for k in self.beaten_keys() if diffs.get(k) == "DEMON"), int(arg)
+        if kind == "TOP":
+            n = int(arg)
+            return int(any(self.ranked_beaten(r) for r in RANKED_LEVELS[:n])), 1
+        if kind == "UPLOADS":
+            return self.my_upload_count(), int(arg)
+        return 0, 1
+
+    def task_text(self, task):
+        """What a task asks, with your progress."""
+        kind, _, arg = task.partition(":")
+        have, need = self.task_progress(task)
+        plural = "" if arg == "1" else "s"
+        if kind == "BEATN":
+            return "Beat %s level%s (you've beaten %d)" % (arg, plural, min(have, need))
+        if kind == "ALL":
+            return "Beat every %s main level (%d of %d)" % (arg, have, need)
+        if kind == "DEMONS":
+            return "Beat %s demon level%s (you've beaten %d)" % (arg, plural, min(have, need))
+        if kind == "TOP":
+            return "Beat a level in the Top %s on the Ranks tab" % arg
+        if kind == "UPLOADS":
+            if not self.account:
+                return "Have %s of your levels online - sign in first" % arg
+            return "Have %s of your levels online (now: %d)" % (arg, min(have, need))   # (also
+            #                                                   counts your main levels)
+        return task
 
     def coin_count(self, kind):
         """Coins you've collected: kind "main" = in main levels (the built-in ones and the
@@ -11229,6 +11397,8 @@ class Game:
             where = "main levels" if need[0] == "main" else "non-AUTO user-made levels"
             return "Collect %d coins in %s (you have %d)" % (
                 need[1], where, min(need[1], self.coin_count(need[0])))
+        if isinstance(u, str) and u.split(":")[0] in SKIN_TASK_KINDS:
+            return self.task_text(u)
         return "Beat %s to unlock it" % u
 
     def skin_for(self, mode):
@@ -11237,53 +11407,54 @@ class Game:
 
     def open_skins(self):
         self.state = "skins"
-        self.skin_mode = 0
-        self.skin_sel = [s["id"] for s in SKINS["cube"]].index(self.skin_for("cube")["id"])
-        self.skin_scroll = 0
-        self.skin_follow()
+        self.fetch_online()                    # (for the "levels online" tasks)
+        self.set_skin_mode(0)
 
     def skin_tab_rect(self, i):
         return pygame.Rect(24 + i * 114, 96, 108, 30)
 
-    SKIN_VIS = 7                 # skin cards on screen at once (the rest scroll)
+    def skin_type_rect(self, i, n):
+        """The skin type cards (Default, Grin, ...), centred in a row."""
+        w, gap = 150, 12
+        x0 = (W - (n * w + (n - 1) * gap)) // 2
+        return pygame.Rect(x0 + i * (w + gap), 140, w, 122)
 
-    def skin_card_rect(self, i):
-        return pygame.Rect(84 + (i - self.skin_scroll) * 114, 150, 108, 132)
+    def skin_color_rect(self, i, n):
+        """The colour options of the highlighted type, centred under the cards."""
+        w, gap = 120, 10
+        x0 = (W - (n * w + (n - 1) * gap)) // 2
+        return pygame.Rect(x0 + i * (w + gap), 278, w, 40)
 
-    def skin_visible(self, i):
-        return self.skin_scroll <= i < self.skin_scroll + self.SKIN_VIS
-
-    def skin_max_scroll(self):
-        return max(0, len(SKINS[MODE_ORDER[self.skin_mode]]) - self.SKIN_VIS)
-
-    def skin_scroll_by(self, d):
-        self.skin_scroll = max(0, min(self.skin_max_scroll(), self.skin_scroll + d))
-
-    def skin_follow(self):
-        """Scroll so the highlighted skin is on screen."""
-        if self.skin_sel < self.skin_scroll:
-            self.skin_scroll = self.skin_sel
-        elif self.skin_sel >= self.skin_scroll + self.SKIN_VIS:
-            self.skin_scroll = self.skin_sel - self.SKIN_VIS + 1
-        self.skin_scroll_by(0)
-
-    def skin_arrows(self):
-        """The scroll arrows either side of the cards (only when they don't all fit)."""
-        if not self.skin_max_scroll():
-            return {}
-        return {-1: pygame.Rect(22, 150, 52, 132), 1: pygame.Rect(W - 74, 150, 52, 132)}
+    def skin_pick(self, mode, type_i):
+        """The colour to highlight in a type: the equipped one, else the first unlocked."""
+        cols = skin_types(mode)[type_i][2]
+        eq = self.skin_for(mode)["id"]
+        for k, sk in enumerate(cols):
+            if sk["id"] == eq:
+                return k
+        return next((k for k, sk in enumerate(cols) if self.skin_unlocked(sk)), 0)
 
     def set_skin_mode(self, i):
         self.skin_mode = i % len(MODE_ORDER)
         m = MODE_ORDER[self.skin_mode]
-        self.skin_sel = [s["id"] for s in SKINS[m]].index(self.skin_for(m)["id"])
-        self.skin_scroll = 0
-        self.skin_follow()
+        eq = self.skin_for(m)["type"]
+        types = skin_types(m)
+        self.skin_type = next((k for k, t in enumerate(types) if t[0] == eq), 0)
+        self.skin_color = self.skin_pick(m, self.skin_type)
 
-    def equip_skin(self, i):
+    def set_skin_type(self, i):
         m = MODE_ORDER[self.skin_mode]
-        sk = SKINS[m][i]
-        self.skin_sel = i
+        self.skin_type = i % len(skin_types(m))
+        self.skin_color = self.skin_pick(m, self.skin_type)
+
+    def cur_skin(self):
+        m = MODE_ORDER[self.skin_mode]
+        cols = skin_types(m)[self.skin_type][2]
+        return cols[min(self.skin_color, len(cols) - 1)]
+
+    def equip_skin(self, sk=None):
+        m = MODE_ORDER[self.skin_mode]
+        sk = sk or self.cur_skin()
         if not self.skin_unlocked(sk):
             self.say("%s is locked - %s" % (sk["name"], self.unlock_hint(sk)))
             return
@@ -11293,55 +11464,63 @@ class Game:
 
     def skins_event(self, e):
         m = MODE_ORDER[self.skin_mode]
-        n = len(SKINS[m])
+        types = skin_types(m)
+        cols = types[self.skin_type][2]
         if e.type == pygame.KEYDOWN:
             k = e.key
             if k == pygame.K_ESCAPE:
                 self.go_home()
                 self.sel = 2
             elif k in (pygame.K_LEFT, pygame.K_a):
-                self.skin_sel = (self.skin_sel - 1) % n
-                self.skin_follow()
+                self.set_skin_type(self.skin_type - 1)
             elif k in (pygame.K_RIGHT, pygame.K_d):
-                self.skin_sel = (self.skin_sel + 1) % n
-                self.skin_follow()
-            elif k in (pygame.K_UP, pygame.K_w) or (k == pygame.K_TAB and e.mod & pygame.KMOD_SHIFT):
-                self.set_skin_mode(self.skin_mode - 1)
-            elif k in (pygame.K_DOWN, pygame.K_s, pygame.K_TAB):
-                self.set_skin_mode(self.skin_mode + 1)
+                self.set_skin_type(self.skin_type + 1)
+            elif k in (pygame.K_UP, pygame.K_w):
+                self.skin_color = (self.skin_color - 1) % len(cols)
+            elif k in (pygame.K_DOWN, pygame.K_s):
+                self.skin_color = (self.skin_color + 1) % len(cols)
+            elif k == pygame.K_TAB:
+                self.set_skin_mode(self.skin_mode + (-1 if e.mod & pygame.KMOD_SHIFT else 1))
             elif k in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE):
-                self.equip_skin(self.skin_sel)
+                self.equip_skin()
             elif pygame.K_1 <= k <= pygame.K_8:
                 self.set_skin_mode(k - pygame.K_1)
-        elif e.type == pygame.MOUSEWHEEL:                  # wheel / trackpad: scroll
-            d = e.x if abs(e.x) > abs(e.y) else -e.y
-            if d:
-                self.skin_scroll_by(1 if d > 0 else -1)
         elif e.type == pygame.MOUSEMOTION:
-            for i in range(n):
-                if self.skin_visible(i) and self.skin_card_rect(i).collidepoint(e.pos):
-                    self.skin_sel = i
+            for i in range(len(types)):
+                if self.skin_type_rect(i, len(types)).collidepoint(e.pos) and i != self.skin_type:
+                    self.set_skin_type(i)
         elif e.type == pygame.MOUSEBUTTONDOWN and e.button == 1:
             for i in range(len(MODE_ORDER)):
                 if self.skin_tab_rect(i).collidepoint(e.pos):
                     self.set_skin_mode(i)
                     return
-            for d, r in self.skin_arrows().items():
-                if r.collidepoint(e.pos):
-                    self.skin_scroll_by(d)
+            for i in range(len(types)):
+                if self.skin_type_rect(i, len(types)).collidepoint(e.pos):
+                    self.set_skin_type(i)
+                    self.equip_skin()
                     return
-            for i in range(n):
-                if self.skin_visible(i) and self.skin_card_rect(i).collidepoint(e.pos):
-                    self.equip_skin(i)
+            for i in range(len(cols)):
+                if self.skin_color_rect(i, len(cols)).collidepoint(e.pos):
+                    self.skin_color = i
+                    self.equip_skin()
                     return
+
+    def draw_padlock(self, x, y, k=1.0):
+        s = self.screen
+        pygame.draw.arc(s, (230, 230, 240), (x - 9 * k, y - 20 * k, 18 * k, 22 * k), 0, math.pi,
+                        max(2, int(3 * k)))
+        pygame.draw.rect(s, (230, 230, 240), (x - 12 * k, y - 8 * k, 24 * k, 18 * k),
+                         border_radius=3)
+        pygame.draw.circle(s, (40, 40, 60), (int(x), int(y)), max(2, int(3 * k)))
 
     def draw_skins(self):
         s = self.screen
         self.draw_menu_bg()
         t = self.big.render("SKINS", True, (255, 255, 255))
         s.blit(t, (W // 2 - t.get_width() // 2, 16))
-        sub = self.small.render("a different look for every game mode - unlock some by "
-                                "beating levels or collecting coins", True, (150, 160, 200))
+        sub = self.small.render("pick a skin type, then one of its colours - unlock them by "
+                                "beating levels, collecting coins and other tasks",
+                                True, (150, 160, 200))
         s.blit(sub, (W // 2 - sub.get_width() // 2, 72))
         mx, my = pygame.mouse.get_pos()
         for i, mode in enumerate(MODE_ORDER):            # one tab per game mode
@@ -11355,76 +11534,73 @@ class Game:
             tt = self.font.render(mode.upper(), True, (255, 255, 255) if on else (160, 170, 210))
             s.blit(tt, (r.centerx - tt.get_width() // 2, r.centery - tt.get_height() // 2))
         m = MODE_ORDER[self.skin_mode]
-        equipped = self.skin_for(m)["id"]
+        types = skin_types(m)
+        equipped = self.skin_for(m)
         dummy = Player()
         dummy.mode, dummy.anim, dummy.on_ground = m, self.menu_t, True
-        for d, r in self.skin_arrows().items():           # scroll arrows
-            can = self.skin_scroll > 0 if d < 0 else self.skin_scroll < self.skin_max_scroll()
-            hov = can and r.collidepoint((mx, my))
-            pygame.draw.rect(s, (40, 46, 90) if hov else (16, 19, 42), r, border_radius=10)
-            pygame.draw.rect(s, (120, 130, 200) if can else (40, 44, 80), r, 2, border_radius=10)
-            cx, cy = r.centerx, r.centery
-            pygame.draw.polygon(s, (230, 235, 255) if can else (60, 64, 100),
-                                [(cx - 9 * d, cy - 16), (cx + 9 * d, cy), (cx - 9 * d, cy + 16)])
-        n = len(SKINS[m])
-        if n > self.SKIN_VIS:                              # where you are in the list
-            track = pygame.Rect(84, 290, self.SKIN_VIS * 114 - 6, 6)
-            pygame.draw.rect(s, (30, 34, 66), track, border_radius=3)
-            kw = max(30, track.w * self.SKIN_VIS // n)
-            kx = track.x + (track.w - kw) * self.skin_scroll // max(1, self.skin_max_scroll())
-            pygame.draw.rect(s, ACCENT[m], (kx, track.y, kw, track.h), border_radius=3)
-        for i, sk in enumerate(SKINS[m]):
-            if not self.skin_visible(i):
-                continue
-            r = self.skin_card_rect(i)
-            sel, eq = i == self.skin_sel, sk["id"] == equipped
-            ok = self.skin_unlocked(sk)
+        # the skin types
+        for i, (tid, tname, cols) in enumerate(types):
+            r = self.skin_type_rect(i, len(types))
+            sel, eq = i == self.skin_type, tid == equipped["type"]
+            shown = cols[self.skin_color] if sel else cols[self.skin_pick(m, i)]
+            ok = any(self.skin_unlocked(c) for c in cols)
             pygame.draw.rect(s, (34, 40, 80) if sel else (16, 19, 42), r, border_radius=10)
             pygame.draw.rect(s, (255, 230, 90) if eq else ACCENT[m] if sel else (50, 56, 100),
                              r, 3 if (sel or eq) else 2, border_radius=10)
-            spr = make_sprite(dummy, sk)
-            if not ok:
+            spr = make_sprite(dummy, shown)
+            if not self.skin_unlocked(shown):
                 spr.fill((40, 40, 60, 255), special_flags=pygame.BLEND_RGBA_MIN)
-            s.blit(spr, spr.get_rect(center=(r.centerx, r.y + 46)))
-            if not ok:                                      # padlock
-                lx, ly = r.centerx, r.y + 48
-                pygame.draw.arc(s, (230, 230, 240), (lx - 9, ly - 20, 18, 22), 0, math.pi, 3)
-                pygame.draw.rect(s, (230, 230, 240), (lx - 12, ly - 8, 24, 18), border_radius=3)
-                pygame.draw.circle(s, (40, 40, 60), (lx, ly), 3)
-            nc = (255, 255, 255) if ok else (140, 140, 170)
-            if self.small.size(sk["name"])[0] <= r.w - 8:
-                nm = self.small.render(sk["name"], True, nc)
-                s.blit(nm, (r.centerx - nm.get_width() // 2, r.y + 86))
-            elif self.tiny.size(sk["name"])[0] <= r.w - 6 or " " not in sk["name"]:
-                nm = self.tiny.render(sk["name"], True, nc)
-                s.blit(nm, (r.centerx - nm.get_width() // 2, r.y + 88))
-            else:                                           # narrow card: two lines
-                for j, part in enumerate(sk["name"].split(" ", 1)):
-                    nm = self.tiny.render(part, True, nc)
-                    s.blit(nm, (r.centerx - nm.get_width() // 2, r.y + 80 + j * 13))
-            tag = "EQUIPPED" if eq else ("" if ok else "LOCKED")
+            s.blit(spr, spr.get_rect(center=(r.centerx, r.y + 44)))
+            if not ok:
+                self.draw_padlock(r.centerx, r.y + 46)
+            nf = self.small if self.small.size(tname)[0] <= r.w - 8 else self.tiny
+            nm = nf.render(tname, True, (255, 255, 255) if ok else (140, 140, 170))
+            s.blit(nm, (r.centerx - nm.get_width() // 2, r.y + 82))
+            n_ok = sum(1 for c in cols if self.skin_unlocked(c))
+            tag = ("EQUIPPED" if eq else "LOCKED" if not ok else
+                   "%d of %d colours" % (n_ok, len(cols)) if len(cols) > 1 else "")
             if tag:
-                tg = self.tiny.render(tag, True, (255, 230, 90) if eq else (255, 120, 120))
-                s.blit(tg, (r.centerx - tg.get_width() // 2, r.y + 108))
-        sk = SKINS[m][self.skin_sel]
-        # big preview of the highlighted skin
+                tg = self.tiny.render(tag, True, (255, 230, 90) if eq else (255, 120, 120)
+                                      if not ok else (160, 200, 255))
+                s.blit(tg, (r.centerx - tg.get_width() // 2, r.y + 102))
+        # the highlighted type's colours
+        cols = types[self.skin_type][2]
+        for i, sk in enumerate(cols):
+            r = self.skin_color_rect(i, len(cols))
+            ok = self.skin_unlocked(sk)
+            sel, eq = i == self.skin_color, sk["id"] == equipped["id"]
+            pygame.draw.rect(s, (34, 40, 80) if sel else (16, 19, 42), r, border_radius=8)
+            pygame.draw.rect(s, (255, 230, 90) if eq else ACCENT[m] if sel else (50, 56, 100),
+                             r, 3 if (sel or eq) else 2, border_radius=8)
+            cx, cy = r.x + 20, r.centery                       # the colour swatch
+            dim = (lambda c: tuple(int(v * 0.35) for v in c)) if not ok else (lambda c: c)
+            pygame.draw.circle(s, dim(sk["a"]), (cx, cy), 12)
+            pygame.draw.circle(s, dim(sk["b"]), (cx, cy), 5)
+            pygame.draw.circle(s, (20, 22, 40), (cx, cy), 12, 2)
+            if not ok:
+                self.draw_padlock(cx, cy + 2, 0.55)
+            nf = self.small if self.small.size(sk["color"])[0] <= r.w - 44 else self.tiny
+            nm = nf.render(sk["color"], True, (255, 255, 255) if ok else (140, 140, 170))
+            s.blit(nm, (r.x + 38, r.centery - nm.get_height() // 2))
+        # big preview of the highlighted colour
+        sk = self.cur_skin()
         dummy.anim = self.menu_t
-        big = pygame.transform.rotozoom(make_sprite(dummy, sk), 0, 2.4)
+        big = pygame.transform.rotozoom(make_sprite(dummy, sk), 0, 2.2)
         if not self.skin_unlocked(sk):
             big.fill((40, 40, 60, 255), special_flags=pygame.BLEND_RGBA_MIN)
-        s.blit(big, big.get_rect(center=(W // 2 - 150, 390)))
+        s.blit(big, big.get_rect(center=(W // 2 - 190, 412)))
         lines = [sk["name"] + "  -  " + m.upper()]
         if self.skin_unlocked(sk):
-            lines.append("Equipped" if sk["id"] == equipped else "Click or ENTER to equip")
+            lines.append("Equipped" if sk["id"] == equipped["id"] else "Click or ENTER to equip")
         else:
             lines.append(self.unlock_hint(sk))
         for j, ln in enumerate(lines):
             f = self.mid if j == 0 else self.font
             img = f.render(ln, True, (255, 255, 255) if j == 0 else
                            ((150, 230, 160) if self.skin_unlocked(sk) else (255, 150, 150)))
-            s.blit(img, (W // 2 - 40, 350 + j * 44))
-        h = self.small.render("LEFT/RIGHT: choose   wheel: scroll   ENTER: equip   UP/DOWN or TAB: "
-                              "game mode   ESC: back", True, (130, 140, 180))
+            s.blit(img, (W // 2 - 80, 368 + j * 44))
+        h = self.small.render("LEFT/RIGHT: skin type   UP/DOWN: colour   ENTER / click: equip   "
+                              "TAB or 1-8: game mode   ESC: back", True, (130, 140, 180))
         s.blit(h, (W // 2 - h.get_width() // 2, H - 26))
         self.present()
 
