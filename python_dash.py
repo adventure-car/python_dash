@@ -131,7 +131,11 @@ Level editor
   The palette has tabs:  OBJECTS  SLOPES  PADS  ORBS  CLICK PADS  UPSIDE PADS  CLICK ORBS
                          PORTALS  SPEED  TRIGGERS (move, reveal, lights, particle,
                          pulse, rotate, count, camera: zoom 0.1-2 / shift the view,
-                         grow: make a group bigger / smaller - hitboxes too)
+                         grow: make a group bigger / smaller - hitboxes too,
+                         lock: a group moves along with you, shake: the camera, the
+                         whole screen or a group; camera triggers can also rotate)
+  SETUP (OBJECTS tab): click a pad or orb - or select some and press O - to set it up:
+  an infinite orb (works every time you touch it), and no / custom particles.
   D BLOCK (OBJECTS tab): click a block or slope to put a D block on it - the wave
   slides along it like the floor / ceiling instead of dying (it still dies flying into
   its side, and spikes still kill).  Invisible in play; a "D" badge in the editor.
@@ -228,7 +232,7 @@ def net_request(method, url, data=None, headers=None, timeout=15):
 # --------------------------------------------------------------------------
 # Constants
 # --------------------------------------------------------------------------
-GAME_VERSION = "0.9.7"      # shown on the home screen, the pause menu and the launcher
+GAME_VERSION = "0.9.8"      # shown on the home screen, the pause menu and the launcher
 MAX_COINS = 5               # coins one level can have (more are left out when it loads)
 W, H = 960, 540
 FPS = 60
@@ -494,7 +498,8 @@ class Obj:
     `group` (0 = none) lets move / reveal triggers act on it; ox/oy is how far a
     move trigger has pushed it (pixels) and `hidden` is set by reveal triggers."""
     __slots__ = ("kind", "col", "row", "flip", "up", "val", "rect", "base", "group",
-                 "ox", "oy", "hidden", "color", "ang", "base_kind", "scale", "dmark")
+                 "ox", "oy", "hidden", "color", "ang", "base_kind", "scale", "dmark",
+                 "opts")
 
     def __init__(self, kind, col, row=0, flip=False, up=False, val=1.0, group=0, color=0):
         self.kind, self.col, self.row, self.flip, self.up = kind, col, row, flip, up
@@ -503,6 +508,7 @@ class Obj:
         self.color = color          # colour slot: 0 = auto, 1-10 = the level's palette
         self.scale = 1.0            # grow / shrink triggers (its picture and hitbox)
         self.dmark = False          # a D block is on it: the wave slides along it
+        self.opts = None            # pads / orbs: its setup (infinite, particles) or None
         self.ox = self.oy = 0.0
         self.ang = 0.0              # degrees, set by rotate triggers (counter-clockwise)
         self.base_kind = kind
@@ -723,6 +729,21 @@ def portal_row_y(row):
     return FLOOR - (row + 0.5) * B
 
 
+def obj_burst(game, o, color, n):
+    """A pad / orb's particles when it's used - or none, or custom ones (its setup)."""
+    op = o.opts
+    size = 0
+    if op:
+        if op.get("particles") == "none":
+            return
+        if op.get("particles") == "custom":
+            if op.get("pcolor"):
+                color = tuple(game.level.palette[op["pcolor"] - 1])
+            n = op.get("pcount", n)
+            size = op.get("psize", 0)
+    game.burst(o.rect.centerx, o.rect.centery, color, n, size)
+
+
 def mix(a, b, u):
     """Colour a blended u (0..1) of the way toward colour b."""
     return tuple(int(x + (y - x) * u) for x, y in zip(a, b))
@@ -830,7 +851,19 @@ def _clean_trigger(j):
     if t == "camera":
         return {"type": "camera", "zoom": round(num("zoom", 1.0, 0.1, 2.0), 2),
                 "dx": round(num("dx", 0, -40, 40), 2), "dy": round(num("dy", 0, -40, 40), 2),
+                "rotate": round(num("rotate", 0, -180, 180), 2),
                 "time": round(num("time", 0.5, 0, 10), 2), "ease": bool(j.get("ease", True))}
+    if t == "follow":            # locks a group to the player (it moves as you move)
+        return {"type": "follow", "group": int(num("group", 1, 1, GROUP_MAX)),
+                "axis": j.get("axis") if j.get("axis") in ("x", "y") else "both",
+                "time": round(num("time", 0, 0, 60), 2)}
+    if t == "shake":
+        return {"type": "shake",
+                "target": j.get("target") if j.get("target") in ("screen", "group")
+                else "camera",
+                "group": int(num("group", 1, 1, GROUP_MAX)),
+                "strength": round(num("strength", 8, 1, 40), 1),
+                "time": round(num("time", 0.5, 0.05, 10), 2)}
     if t == "count":
         return {"type": "count", "item": int(num("item", 1, 1, COUNTER_MAX)),
                 "add": int(num("add", 1, -100, 100)),
@@ -860,7 +893,7 @@ def default_trigger(tool, group):
     if tool == "trig:reveal":
         return clean_trigger({"type": "reveal", "group": g, "show": True})
     if tool in ("trig:particle", "trig:pulse", "trig:rotate", "trig:count", "trig:camera",
-                "trig:scale"):
+                "trig:scale", "trig:follow", "trig:shake"):
         return clean_trigger({"type": tool[5:], "group": g})
     return clean_trigger({"type": "light", "effect": tool.split(":")[1], "radius": 3,
                           "time": 0.5})
@@ -958,7 +991,9 @@ class Level:
         self.bg_objs = []        # background layer (decoration only)
         self.fg_objs = []        # foreground layer (decoration, drawn over the player)
         self.cam_zoom, self.cam_dx, self.cam_dy = 1.0, 0.0, 0.0   # (see reset_runtime)
+        self.cam_rot = 0.0
         self.cam_anim = None
+        self.follows, self.follow_at, self.shakes = [], None, []
         self.texts = []          # TextObj
         self.triggers = []       # (col, row, settings)
         self.sections = []       # (mode, column of the portal that starts it)
@@ -1071,7 +1106,7 @@ class Level:
 
         trig = sorted(self.triggers, key=lambda t: (t[0], t[1]))
         self.move_groups = {c["group"] for _, _, c in trig
-                            if c["type"] in ("move", "rotate", "scale")}
+                            if c["type"] in ("move", "rotate", "scale", "follow")}
         first = {}
         for _, _, c in trig:
             if c["type"] == "reveal" or (c["type"] == "count" and c.get("then") != "run"):
@@ -1206,7 +1241,11 @@ class Level:
         self.pass_n = {}         # "click as you pass" counter -> clicks it has counted
         self.px = self.py = None  # where the player is (for clicks inside a box)
         self.cam_zoom, self.cam_dx, self.cam_dy = 1.0, 0.0, 0.0   # camera triggers
+        self.cam_rot = 0.0       # camera trigger rotation (degrees)
         self.cam_anim = None     # a running camera change: [from, to, frames, done, ease]
+        self.follows = []        # lock-to-player triggers: [group, fx, fy, frames left]
+        self.follow_at = None    # where the player was last frame
+        self.shakes = []         # shake triggers: [target, group, strength, frames, done]
         self.next_trig = 0
         while self.next_trig < len(self.trig_list) and self.trig_list[self.next_trig][0] <= x:
             self.fire(*self.trig_list[self.next_trig][1:], instant=True)
@@ -1235,6 +1274,37 @@ class Level:
         if not xs:
             return None
         return (min(xs) + max(xs)) / 2.0, (min(ys) + max(ys)) / 2.0
+
+    def follow(self, x, y):
+        """Lock-to-player triggers: move their groups as far as the player just moved
+        (called right after the player moves, so they stay exactly with you)."""
+        if self.follows and self.follow_at:
+            dx, dy = x - self.follow_at[0], y - self.follow_at[1]
+            keep = []
+            for f in self.follows:
+                self._shift_group(f[0], dx * f[1], dy * f[2])
+                if f[3] is not None:
+                    f[3] -= 1
+                if f[3] is None or f[3] > 0:
+                    keep.append(f)
+            self.follows = keep
+        self.follow_at = (x, y)
+
+    def shake_offset(self, target):
+        """How far shake triggers on the camera / the whole screen move it this frame."""
+        k = sum(sh[2] * (1 - sh[4] / sh[3]) for sh in self.shakes if sh[0] == target)
+        if k <= 0:
+            return 0, 0
+        return random.uniform(-k, k), random.uniform(-k, k)
+
+    def group_jitter(self):
+        """group -> (dx, dy): shake triggers on groups (only how they're drawn)."""
+        out = {}
+        for sh in self.shakes:
+            if sh[0] == "group":
+                k = sh[2] * (1 - sh[4] / sh[3])
+                out[sh[1]] = (random.uniform(-k, k), random.uniform(-k, k))
+        return out
 
     def scalable(self, o):
         """Grow / shrink triggers change everything in the group - blocks, spikes,
@@ -1318,14 +1388,24 @@ class Level:
                 self.scales.append([g, self.group_scale.get(g, 1.0), cfg["size"], n, 0,
                                     cfg["ease"], center])
         elif t == "camera":
-            to = (cfg["zoom"], cfg["dx"], cfg["dy"])
+            to = (cfg["zoom"], cfg["dx"], cfg["dy"], cfg.get("rotate", 0.0))
             n = int(round(cfg["time"] * FPS))
             if instant or n <= 0:
                 self.cam_anim = None
-                self.cam_zoom, self.cam_dx, self.cam_dy = to
+                self.cam_zoom, self.cam_dx, self.cam_dy, self.cam_rot = to
             else:
-                self.cam_anim = [(self.cam_zoom, self.cam_dx, self.cam_dy), to, n, 0,
-                                 cfg["ease"]]
+                self.cam_anim = [(self.cam_zoom, self.cam_dx, self.cam_dy, self.cam_rot), to,
+                                 n, 0, cfg["ease"]]
+        elif t == "follow":
+            n = int(round(cfg["time"] * FPS))
+            fx = 0.0 if cfg["axis"] == "y" else 1.0
+            fy = 0.0 if cfg["axis"] == "x" else 1.0
+            self.follows = [f for f in self.follows if f[0] != cfg["group"]]   # (newest)
+            self.follows.append([cfg["group"], fx, fy, n if n > 0 else None])
+        elif t == "shake":
+            if not instant:
+                n = max(1, int(round(cfg["time"] * FPS)))
+                self.shakes.append([cfg["target"], cfg["group"], cfg["strength"], n, 0])
         elif t == "particle":
             if not instant:          # (no fireworks for triggers you respawned past)
                 x, y = col * B + B / 2, FLOOR - (row + 1) * B + B / 2
@@ -1392,12 +1472,17 @@ class Level:
                 if i not in self.box_fired and box.inflate(16, 16).collidepoint(x, y):
                     self.box_fired.add(i)
                     self.fire(cfg, col, row)
+        if self.shakes:
+            for sh in self.shakes:
+                sh[4] += 1
+            self.shakes = [sh for sh in self.shakes if sh[4] < sh[3]]
         if self.cam_anim:                        # camera trigger easing to its new view
             a, b, n, done, smooth = self.cam_anim
             done += 1
             u = done / n
             u = ease(u) if smooth else u
-            self.cam_zoom, self.cam_dx, self.cam_dy = (x + (y - x) * u for x, y in zip(a, b))
+            (self.cam_zoom, self.cam_dx, self.cam_dy,
+             self.cam_rot) = (x + (y - x) * u for x, y in zip(a, b))
             self.cam_anim = None if done >= n else [a, b, n, done, smooth]
         if self.moves:
             keep = []
@@ -1621,6 +1706,7 @@ class LevelData:
         self.portals = {}    # col -> mode
         self.speeds = {}     # col -> speed multiplier
         self.portal_looks = {}  # "mode:230" -> "grav_down": a portal drawn as another kind
+        self.obj_opts = {}      # (col,row) -> setup of a pad / orb (see clean_objsetup)
         self.dmarks = set()     # (col,row) of objects with a D block on them (the wave
         #                         slides along them instead of dying; invisible in play)
         self.portal_rows = {}   # "mode:56" / "grav:" / "speed:" / "dual:" -> row it is
@@ -1637,13 +1723,14 @@ class LevelData:
                               self.gravs, self.portals, self.speeds, self.finish, self.start_mode,
                               self.name, self.description, self.music, self.theme,
                               self.palette, self.zones, self.start_pos, self.portal_rows,
-                              self.dmarks))
+                              self.dmarks, self.obj_opts))
 
     def restore(self, snap):
         (self.cells, self.bg, self.fg, self.texts, self.triggers, self.gravs, self.portals,
          self.speeds, self.finish, self.start_mode, self.name, self.description,
          self.music, self.theme, self.palette, self.zones,
-         self.start_pos, self.portal_rows, self.dmarks) = copy.deepcopy(snap)
+         self.start_pos, self.portal_rows, self.dmarks,
+         self.obj_opts) = copy.deepcopy(snap)
 
     def portal_keys(self):
         """ "kind:col" of every portal in the level."""
@@ -1703,6 +1790,8 @@ class LevelData:
         for (c, r), (kind, flip, grp, colr) in self.cells.items():
             o = Obj(kind, c, r, flip=flip, group=grp, color=colr)
             o.dmark = (c, r) in self.dmarks
+            if (c, r) in self.obj_opts and (kind in PADS or kind in ORBS):
+                o.opts = dict(self.obj_opts[(c, r)])
             lv._add(o)
         lv.palette = [tuple(p) for p in self.palette]
         for (c, r), (kind, flip, grp, colr) in self.bg.items():
@@ -1760,6 +1849,11 @@ class LevelData:
         marks = sorted(m for m in self.dmarks if m in self.cells)
         if marks:
             j["d_blocks"] = [list(m) for m in marks]
+        setups = [[c, r, o] for (c, r), o in sorted(self.obj_opts.items())
+                  if (c, r) in self.cells and (self.cells[(c, r)][0] in PADS
+                                               or self.cells[(c, r)][0] in ORBS)]
+        if setups:
+            j["obj_setup"] = setups
         if self.difficulty:
             j["difficulty"] = self.difficulty
         if [tuple(p) for p in self.palette] != DEFAULT_PALETTE:
@@ -1838,6 +1932,13 @@ class LevelData:
                         and isinstance(r, (int, float)) and not isinstance(r, bool) \
                         and 0 <= r < EDIT_ROWS:
                     d.portal_rows["%s:%d" % (kind, int(c))] = r     # (x.5 = between rows)
+        for m in j.get("obj_setup") or []:
+            try:
+                c, r = int(m[0]), int(m[1])
+            except (TypeError, ValueError, IndexError):
+                continue
+            if 0 <= c < MAX_COLS and 0 <= r < EDIT_ROWS and len(m) > 2:
+                d.obj_opts[(c, r)] = clean_objsetup(m[2])
         for m in j.get("d_blocks") or []:
             try:
                 c, r = int(m[0]), int(m[1])
@@ -1905,6 +2006,8 @@ def level_to_data(level, name):
             d.cells[(o.col, o.row)] = (o.kind, o.flip, o.group, o.color)
             if o.dmark:
                 d.dmarks.add((o.col, o.row))
+            if o.opts:
+                d.obj_opts[(o.col, o.row)] = dict(o.opts)
     for o in level.bg_objs:
         d.bg[(o.col, o.row)] = (o.kind, o.flip, o.group, o.color)
     for o in getattr(level, "fg_objs", []):
@@ -3751,7 +3854,7 @@ class Player:
                 if fire:
                     self.clicked = False
                     self.pad_orb(fx, power, lv)
-                    game.burst(o.rect.centerx, o.rect.centery, PAD_ORB_COLOR[k], 10)
+                    obj_burst(game, o, PAD_ORB_COLOR[k], 10)
             elif k == "coin":
                 key = (o.col, o.row)
                 if key not in self.coins and r.colliderect(o.rect):
@@ -3767,18 +3870,24 @@ class Player:
                 if r.colliderect(o.rect):
                     self.speed_mult = o.val
             elif k in ORBS:
-                # orbs fire automatically when you touch them (once per attempt)
+                # orbs fire automatically when you touch them (once per attempt - or, set
+                # up as infinite, every time you touch them again)
                 key = (o.col, o.row)
-                if (key not in self.used_orbs
-                        and math.hypot(self.x - o.rect.centerx,
-                                       self.y - o.rect.centery) < ORB_RADIUS
-                        and (k not in CLICK_KINDS or self.clicked)):    # (click orbs)
+                multi = bool(o.opts and o.opts.get("multi"))
+                close = math.hypot(self.x - o.rect.centerx,
+                                   self.y - o.rect.centery) < ORB_RADIUS
+                if close and multi:
+                    now_touching.add(key)
+                fresh = (key not in self.touching or k in CLICK_KINDS) if multi else \
+                    key not in self.used_orbs
+                if fresh and close and (k not in CLICK_KINDS or self.clicked):  # (click orbs)
                     if k in CLICK_KINDS:
                         self.buffer = 0
                         self.clicked = False
-                    self.used_orbs = self.used_orbs | {key}
+                    if not multi:
+                        self.used_orbs = self.used_orbs | {key}
                     self.pad_orb(*ORB_FX[orb_base(k)], lv)
-                    game.burst(o.rect.centerx, o.rect.centery, PAD_ORB_COLOR[k], 14)
+                    obj_burst(game, o, PAD_ORB_COLOR[k], 14)
         self.touching = frozenset(now_touching)
 
         # --- visuals ---------------------------------------------------------
@@ -5131,7 +5240,7 @@ TAB_DEFS = {
     "main": [
         ("OBJECTS", [[("block", "BLOCK"), ("spike", "SPIKE ^"), ("spike_d", "SPIKE v"),
                       ("spike_l", "SPIKE <"), ("spike_r", "SPIKE >"), ("coin", "COIN"),
-                      ("text", "TEXT"), ("dmark", "D BLOCK")], []]),
+                      ("text", "TEXT"), ("dmark", "D BLOCK"), ("setup", "SETUP")], []]),
         ("SLOPES", SLOPE_ROWS),
         ("PADS", [[(k, l) for k, l in _PAD_LABELS],
                   [("i" + k, "I-" + l) for k, l in _PAD_LABELS]]),
@@ -5155,7 +5264,8 @@ TAB_DEFS = {
                        ("light:open_circle", "OPEN")],
                       [("trig:particle", "PARTICLE"), ("trig:pulse", "PULSE"),
                        ("trig:rotate", "ROTATE"), ("trig:count", "COUNT"),
-                       ("trig:camera", "CAMERA"), ("trig:scale", "GROW")]]),
+                       ("trig:camera", "CAMERA"), ("trig:scale", "GROW"),
+                       ("trig:follow", "LOCK"), ("trig:shake", "SHAKE")]]),
     ],
     "bg": [
         ("BACKGROUND", [[("block", "BLOCK"), ("spike", "SPIKE ^"), ("spike_d", "SPIKE v"),
@@ -5175,6 +5285,10 @@ TOOL_HELP = {
     "portal:miniwave": "Mini wave portal: a smaller wave that moves twice as steeply",
     "ramp_tl": "Ramp: top-left half", "ramp_tr": "Ramp: top-right half",
     "ramp_bl": "Ramp: bottom-left half (downhill)", "ramp_br": "Ramp: bottom-right half (uphill)",
+    "setup": "Setup - click a pad or orb to set it up: infinite orb, no / custom particles "
+             " (or select some and press O)",
+    "trig:follow": "Lock to player trigger - a group moves along with you",
+    "trig:shake": "Shake trigger - shakes the camera, the whole screen or a group",
     "dmark": "D block - put it on a block or slope: the wave slides along it instead of "
              "dying  (spikes still kill; invisible in play; right click removes it)",
     "coin": "Coin - collect them all in normal mode", "text": "Text box - click to type  (in the box: UP/DOWN size, TAB in front / behind)",
@@ -5264,11 +5378,14 @@ GHOST_BASE = {"i" + k: k for k in PADS + ORBS}     # invisible tool -> the visib
 PORTAL_MIN_COL = 4
 TRIG_COLOR = {"move": (110, 255, 160), "reveal": (255, 150, 255), "light": (255, 235, 120),
               "particle": (255, 170, 90), "pulse": (255, 110, 170), "rotate": (120, 200, 255),
-              "count": (200, 255, 120), "camera": (180, 220, 255), "scale": (255, 200, 120)}
+              "count": (200, 255, 120), "camera": (180, 220, 255), "scale": (255, 200, 120),
+              "follow": (150, 255, 220), "shake": (255, 140, 110), "objsetup": (255, 230, 90)}
 TRIG_TITLE = {"move": "Move trigger", "reveal": "Reveal trigger", "light": "Light trigger",
               "particle": "Particle trigger", "pulse": "Pulse trigger",
               "rotate": "Rotate trigger", "count": "Count trigger",
-              "camera": "Camera trigger", "scale": "Grow / shrink trigger"}
+              "camera": "Camera trigger", "scale": "Grow / shrink trigger",
+              "follow": "Lock to player trigger", "shake": "Shake trigger",
+              "objsetup": "Object setup"}
 
 TOP_BUTTONS = {            # name -> rect (top bar)
     "back": pygame.Rect(6, 5, 54, 30),
@@ -5343,7 +5460,29 @@ BOX_FIELDS = [("box_w", "Box width (0 = the whole column)", "int", (0, 60, 1)),
 
 def trigger_fields(cfg):
     """The editable fields of a trigger: (key, label, kind, extra)."""
+    if cfg["type"] == "objsetup":              # (a pad / orb setup: no box)
+        return _trigger_fields(cfg)
     return _trigger_fields(cfg) + BOX_FIELDS
+
+
+OBJ_SETUP_DEFAULT = {"multi": False, "particles": "normal", "pcolor": 0, "pcount": 14,
+                     "psize": 0}
+
+
+def clean_objsetup(j):
+    """A pad / orb's setup (from a file or the editor): infinite uses, particles."""
+    out = dict(OBJ_SETUP_DEFAULT)
+    if not isinstance(j, dict):
+        return out
+    out["multi"] = bool(j.get("multi"))
+    if j.get("particles") in ("none", "custom"):
+        out["particles"] = j["particles"]
+    for k, lo, hi in (("pcolor", 0, COLOR_SLOTS - 1), ("pcount", 1, 80), ("psize", 0, 14)):
+        try:
+            out[k] = max(lo, min(hi, int(float(j.get(k, out[k])))))
+        except (TypeError, ValueError):
+            pass
+    return out
 
 
 def _trigger_fields(cfg):
@@ -5393,8 +5532,31 @@ def _trigger_fields(cfg):
                  (0.1, 2.0, 0.1)),
                 ("dx", "Shift view X (blocks, + = ahead)", "float", (-40, 40, 0.5)),
                 ("dy", "Shift view Y (blocks, + = up)", "float", (-40, 40, 0.5)),
+                ("rotate", "Rotate (degrees, + = anticlockwise)", "float", (-180, 180, 5)),
                 ("time", "Time (seconds)", "float", (0, 10, 0.1)),
                 ("ease", "Easing", "choice", [(True, "Smooth"), (False, "Linear")])]
+    if t == "follow":
+        return [("group", "Group", "int", (1, GROUP_MAX, 1)),
+                ("axis", "Follows you", "choice", [("both", "Left/right and up/down"),
+                                                   ("x", "Only left/right"),
+                                                   ("y", "Only up/down")]),
+                ("time", "Time (seconds, 0 = until you die)", "float", (0, 60, 0.5))]
+    if t == "shake":
+        return [("target", "Shakes", "choice", [("camera", "The camera (the level)"),
+                                                ("screen", "The whole screen"),
+                                                ("group", "A group")]),
+                ("group", "Group (when shaking a group)", "int", (1, GROUP_MAX, 1)),
+                ("strength", "Strength (pixels)", "float", (1, 40, 1)),
+                ("time", "Time (seconds)", "float", (0.05, 10, 0.1))]
+    if t == "objsetup":
+        return [("multi", "Uses (orbs)", "choice", [(False, "Once per attempt"),
+                                                    (True, "Every time (infinite)")]),
+                ("particles", "Particles", "choice", [("normal", "Normal"), ("none", "None"),
+                                                      ("custom", "Custom")]),
+                ("pcolor", "Custom colour (0 = its own)", "int",
+                 (0, COLOR_SLOTS - 1, 1)),
+                ("pcount", "Custom amount", "int", (1, 80, 1)),
+                ("psize", "Custom size (0 = normal)", "int", (0, 14, 1))]
     if t == "count":
         return [("item", "Counter (item id)", "int", (1, COUNTER_MAX, 1)),
                 ("counts", "Counts", "choice", [("passing", "Passing this trigger"),
@@ -5541,8 +5703,31 @@ class Editor:
         self.camy = max(0.0, min(self.camy, float((EDIT_ROWS - ROWS) * B)))
 
     def set_tool(self, tool):
+        if tool == "setup" and self.sel:         # a selection: set up all its pads / orbs
+            self.setup_selection()
+            return
         self.tool = tool
         self.pasting = False
+
+    def setup_cells(self):
+        """The pads and orbs in the selection."""
+        return [(c, r) for kind, c, r, v in self.selected()
+                if kind == "cell" and (v[0] in PADS or v[0] in ORBS)]
+
+    def setup_selection(self):
+        cells = self.setup_cells()
+        if cells:
+            self.open_setup(cells)
+        else:
+            self.say("There are no pads or orbs in the selection")
+
+    def open_setup(self, cells):
+        """The object setup panel for one pad / orb, or for every one in a selection."""
+        cfg = dict(self.data.obj_opts.get(cells[0]) or OBJ_SETUP_DEFAULT)
+        cfg["type"] = "objsetup"
+        self.form = {"cell": None, "cells": list(cells), "cfg": cfg, "sel": 0, "typing": ""}
+        self.modal = "props"
+        self.drag = None
 
     def set_layer(self, layer):
         self.layer = layer
@@ -5566,6 +5751,14 @@ class Editor:
             return
         if tool == "erase":
             self.erase(col, row, first)
+        elif tool == "setup":                    # set up a pad / orb (infinite, particles)
+            if first and self.layer == "main":
+                k = self.covering(d.cells, col, row)
+                if k and (d.cells[k][0] in PADS or d.cells[k][0] in ORBS):
+                    self.open_setup([k])
+                else:
+                    self.say("SETUP works on pads and orbs - click one (or select some "
+                             "and press O)")
         elif tool == "dmark":                    # D block: marks the object it's put on
             if self.layer != "main":
                 return
@@ -5698,6 +5891,7 @@ class Editor:
             k = self.covering(d.cells, col, row)
             del d.cells[k]
             d.dmarks.discard(k)                   # (its D block goes with it)
+            d.obj_opts.pop(k, None)               # (and its setup)
         elif first:                       # column objects only on the first click
             if col in d.portals:
                 del d.portals[col]
@@ -5757,6 +5951,8 @@ class Editor:
             return out
         out += [("cell", c, r, v) for (c, r), v in d.cells.items() if self.in_sel(c, r)]
         out += [("dmark", c, r, True) for (c, r) in d.dmarks if self.in_sel(c, r)]
+        out += [("opts", c, r, dict(v)) for (c, r), v in d.obj_opts.items()
+                if self.in_sel(c, r)]
         out += [("text", c, r, v) for (c, r), v in d.texts.items() if self.in_sel(c, r)]
         out += [("trig", c, r, dict(v)) for (c, r), v in d.triggers.items()
                 if self.in_sel(c, r)]
@@ -5776,6 +5972,8 @@ class Editor:
                 d.cells.pop((c, r), None)
             elif kind == "dmark":
                 d.dmarks.discard((c, r))
+            elif kind == "opts":
+                d.obj_opts.pop((c, r), None)
             elif kind == "text":
                 d.texts.pop((c, r), None)
             elif kind == "trig":
@@ -5831,6 +6029,8 @@ class Editor:
                 (d.cells if kind == "cell" else self.deco(kind))[(c, r)] = v
             elif kind == "dmark":
                 d.dmarks.add((c, r))
+            elif kind == "opts":
+                d.obj_opts[(c, r)] = dict(v)
             elif kind == "text":
                 d.texts[(c, r)] = v
             elif kind == "trig":
@@ -6025,6 +6225,22 @@ class Editor:
 
     def close_props(self, keep=True):
         f = self.form
+        if keep and f and f.get("cells") is not None:          # an object setup
+            self.commit_typing()
+            cfg = clean_objsetup(f["cfg"])
+            before = {k: self.data.obj_opts.get(k) for k in f["cells"]}
+            if any(v != (cfg if cfg != OBJ_SETUP_DEFAULT else None) for v in before.values()):
+                self.push_undo()
+                for k in f["cells"]:
+                    if cfg == OBJ_SETUP_DEFAULT:
+                        self.data.obj_opts.pop(k, None)
+                    else:
+                        self.data.obj_opts[k] = dict(cfg)
+                self.dirty = True
+                if len(f["cells"]) > 1:
+                    self.say("Set up %d pads / orbs" % len(f["cells"]))
+            self.modal, self.form = None, None
+            return
         if keep and f:
             self.commit_typing()
             if f["cfg"].get("type") == "count":       # ("show" follows "then")
@@ -6083,6 +6299,13 @@ class Editor:
 
     def delete_trigger(self):
         self.push_undo()
+        if self.form.get("cells") is not None:     # object setup: back to normal
+            for k in self.form["cells"]:
+                self.data.obj_opts.pop(k, None)
+            self.dirty = True
+            self.modal, self.form = None, None
+            self.say("Setup reset")
+            return
         self.data.triggers.pop(self.form["cell"], None)
         self.dirty = True
         self.modal, self.form = None, None
@@ -6574,6 +6797,11 @@ class Editor:
             self.set_tool("select")
         elif k == pygame.K_g:
             self.group_sel()
+        elif k == pygame.K_o:                     # set up the selected pads / orbs
+            if self.sel:
+                self.setup_selection()
+            else:
+                self.say("Select some pads / orbs first (V), or use the SETUP tool")
         elif k == pygame.K_b:
             self.next_layer()
         elif k == pygame.K_m:
@@ -6870,6 +7098,19 @@ class Editor:
         t = (font or g.small).render(text, True, (255, 255, 255))
         s.blit(t, (rect.centerx - t.get_width() // 2, rect.centery - t.get_height() // 2))
 
+    def draw_setup_badge(self, x, y, opts):
+        """A small badge on a set-up pad / orb: infinity for infinite uses, else S."""
+        s = self.game.screen
+        box = pygame.Rect(int(x), int(y), 14, 14)
+        pygame.draw.rect(s, (70, 60, 10), box, border_radius=3)
+        pygame.draw.rect(s, (255, 230, 90), box, 1, border_radius=3)
+        if opts.get("multi"):
+            for dx in (-3, 3):
+                pygame.draw.circle(s, (255, 240, 160), (box.centerx + dx, box.centery), 3, 1)
+        else:
+            t = self.game.micro.render("S", True, (255, 240, 160))
+            s.blit(t, t.get_rect(center=box.center))
+
     def draw_dmark(self, x, y):
         """The little "D" badge on an object with a D block."""
         s = self.game.screen
@@ -6883,6 +7124,9 @@ class Editor:
         s = self.game.screen
         if tool == "dmark":
             self.draw_dmark(cx - 7, cy - 7)
+            return
+        if tool == "setup":
+            self.draw_setup_badge(cx - 7, cy - 7, {})
             return
         if tool == "block":
             r = pygame.Rect(0, 0, 22, 22)
@@ -6926,6 +7170,15 @@ class Editor:
             elif sub == "count":
                 t = self.game.micro.render("+1", True, colr)
                 s.blit(t, (cx - t.get_width() // 2, cy - t.get_height() // 2))
+            elif sub == "follow":                         # a dot with a ring: stays with you
+                pygame.draw.circle(s, colr, (cx, cy), 3)
+                pygame.draw.circle(s, colr, (cx, cy), 7, 1)
+                pygame.draw.line(s, colr, (cx - 9, cy), (cx - 4, cy), 2)
+            elif sub == "shake":                          # wiggly lines
+                for dy in (-4, 3):
+                    pygame.draw.lines(s, colr, False, [(cx - 7, cy + dy), (cx - 3, cy + dy - 3),
+                                                       (cx + 1, cy + dy), (cx + 5, cy + dy - 3),
+                                                       (cx + 8, cy + dy)], 2)
             elif sub == "scale":                          # a small and a big square
                 pygame.draw.rect(s, colr, (cx - 7, cy + 1, 5, 5), 1)
                 pygame.draw.rect(s, colr, (cx - 1, cy - 7, 9, 9), 2)
@@ -7069,6 +7322,9 @@ class Editor:
                 self.draw_group_tag(grp, c * B - cam, self.row_y(r))
                 if (c, r) in d.dmarks:                  # a D block on it (editor only)
                     self.draw_dmark(c * B - cam + B - 15, self.row_y(r) + 1)
+                if (c, r) in d.obj_opts:                # set up (infinite / particles)
+                    self.draw_setup_badge(c * B - cam + 1, self.row_y(r) + B - 15,
+                                          d.obj_opts[(c, r)])
         for c, up in d.gravs.items():
             if lo <= c <= hi:
                 g.draw_obj(Obj("grav", c, 0, up=up), cam, acc)
@@ -7238,7 +7494,8 @@ class Editor:
                 pygame.draw.rect(s, (255, 255, 255), r, 2)
             elif tool == "erase":
                 pygame.draw.rect(s, (255, 80, 80), r, 3)
-            elif tool in ("select", "text", "dmark") or tool.startswith(("trig:", "light:")):
+            elif tool in ("select", "text", "dmark", "setup") or tool.startswith(("trig:",
+                                                                                 "light:")):
                 pygame.draw.rect(s, (255, 230, 90) if tool == "select" else (255, 255, 255), r, 2)
             else:
                 pygame.draw.rect(s, (255, 255, 255), pygame.Rect(r.x, CEIL, B, FLOOR - CEIL), 2)
@@ -7432,7 +7689,8 @@ class Editor:
         s.blit(g.mid.render(title, True, (255, 255, 255)), (box.x + 24, box.y + 16))
         mx, my = pygame.mouse.get_pos()
         dr = self.props_delete_rect()
-        self.draw_button(dr, "DELETE", active=dr.collidepoint((mx, my)), color=(255, 90, 90))
+        self.draw_button(dr, "RESET" if f.get("cells") is not None else "DELETE",
+                         active=dr.collidepoint((mx, my)), color=(255, 90, 90))
         for i, ((key, label, kind, ext), (r, minus, plus)) in enumerate(
                 zip(trigger_fields(cfg), rows)):
             on = i == f["sel"]
@@ -9881,12 +10139,14 @@ class Game:
             write_save(self.save)
             self.say("Coins saved: %d / %d" % (len(new), len(self.level.coins)))
 
-    def burst(self, x, y, color, n=10):
+    def burst(self, x, y, color, n=10, size=0):
         for _ in range(n):
             ang = random.uniform(0, math.tau)
             spd = random.uniform(1.5, 5)
-            self.particles.append([x, y, math.cos(ang) * spd, math.sin(ang) * spd,
-                                   random.randint(12, 20), color])
+            pt = [x, y, math.cos(ang) * spd, math.sin(ang) * spd, random.randint(12, 20), color]
+            if size:
+                pt += [0.4, size]                   # (gravity as usual, its own size)
+            self.particles.append(pt)
 
     def kill(self):
         p = self.player
@@ -10608,6 +10868,8 @@ class Game:
             t.x = p.x                         # (always side by side)
             if t.coins != p.coins:            # coins either of you grabs count
                 p.coins = t.coins = p.coins | t.coins
+        if p.alive:
+            self.level.follow(p.x, p.y)       # (lock-to-player triggers)
         self.follow_camera()
         if p.alive and p.x >= self.level.end_col * B:
             self.finished = True
@@ -11017,7 +11279,12 @@ class Game:
         p = self.player
         lv = self.level
         cam = p.x - CAM_OFFSET + lv.cam_dx * B           # (camera triggers shift the view)
+        shx, shy = lv.shake_offset("camera")              # (shake triggers on the camera)
+        cam += shx
+        camy_kept = self.camy                  # (put back after drawing - it's smoothed)
+        self.camy += shy
         camy = self.camy
+        self.jitter = lv.group_jitter() if lv.shakes else {}   # (shaking groups)
         self.view_ceil = lv.ceil_y
         self.tints = lv.group_tints() if lv.pulses else {}
 
@@ -11174,11 +11441,22 @@ class Game:
             vy = int(max(0, min(H - vh, py - py / z)))
             view = pygame.transform.smoothscale(s.subsurface((vx, vy, vw, vh)), (W, H))
             s.blit(view, (0, 0))
+        if abs(lv.cam_rot) > 0.05:              # camera trigger: the view turned
+            view = pygame.transform.rotate(s, lv.cam_rot)
+            s.fill(bg)
+            s.blit(view, view.get_rect(center=(W // 2, H // 2)))
+        self.camy = camy_kept
+        self.jitter = {}
         self.draw_hud(acc)
         if self.paused:
             self.draw_pause()
         elif not self.finished:
             self.draw_pause_button()
+        sx, sy = lv.shake_offset("screen")      # shake trigger: the whole screen
+        if sx or sy:
+            frame = s.copy()
+            s.fill((0, 0, 0))
+            s.blit(frame, (int(sx), int(sy)))
         self.present()
 
     # ---- skins -------------------------------------------------------------------------
@@ -12368,6 +12646,9 @@ class Game:
             cy = FLOOR - (t.row + 1) * B + t.oy + B / 2 + self.camy
         else:
             cx, cy = at
+        jit = getattr(self, "jitter", None)
+        if jit and t.group in jit:                      # a shake trigger on its group
+            cx, cy = cx + jit[t.group][0], cy + jit[t.group][1]
         f = getattr(t, "size", 1.0) * getattr(t, "scale", 1.0) * zoom
         img, sh = self.text_images(t.text, f)
         x, y = int(cx - img.get_width() / 2), int(cy - img.get_height() / 2)
@@ -12412,6 +12693,10 @@ class Game:
         s = self.screen
         sx = o.col * B + o.ox - cam
         sy = int(FLOOR - (o.row + 1) * B + o.oy + self.camy)
+        jit = getattr(self, "jitter", None)
+        if jit and o.group in jit:                      # a shake trigger on its group
+            sx += jit[o.group][0]
+            sy += int(jit[o.group][1])
         if (getattr(o, "scale", 1.0) != 1.0 and not getattr(self, "_stamping", False)
                 and o.kind not in ("grav", "speed") and o.kind not in DUAL_PORTALS):
             img = self.obj_sprite(o, layer, acc, o.scale)          # grown / shrunk
