@@ -12223,11 +12223,23 @@ class Game:
         run_bg(fetch_repo_skins, self.repo_skins)
         self.say("Checking for new skins...")
 
+    SKIN_COLORS_PER_ROW = 7
+
+    def skin_color_rows(self, n):
+        return max(1, -(-n // self.SKIN_COLORS_PER_ROW))
+
     def skin_color_rect(self, i, n):
-        """The colour options of the highlighted type, centred under the cards."""
+        """The colour options of the highlighted type, centred under the cards (in two
+        rows, a bit shorter, when there are more than fit in one)."""
         w, gap = 120, 10
-        x0 = (W - (n * w + (n - 1) * gap)) // 2
-        return pygame.Rect(x0 + i * (w + gap), 278, w, 40)
+        rows = self.skin_color_rows(n)
+        per = -(-n // rows)                          # (rows as even as possible)
+        row, k = divmod(i, per)
+        in_row = min(per, n - row * per)
+        x0 = (W - (in_row * w + (in_row - 1) * gap)) // 2
+        if rows == 1:
+            return pygame.Rect(x0 + k * (w + gap), 278, w, 40)
+        return pygame.Rect(x0 + k * (w + gap), 274 + row * 38, w, 34)
 
     def skin_pick(self, mode, type_i):
         """The colour to highlight in a type: the equipped one, else the first unlocked."""
@@ -13045,10 +13057,11 @@ class Game:
         # big preview of the highlighted colour
         sk = self.cur_skin()
         dummy.anim = self.menu_t
-        big = pygame.transform.rotozoom(make_sprite(dummy, sk), 0, 2.2)
+        down = 34 * (self.skin_color_rows(len(cols)) - 1)     # (room for a 2nd colour row)
+        big = pygame.transform.rotozoom(make_sprite(dummy, sk), 0, 2.0 if down else 2.2)
         if not self.skin_unlocked(sk):
             big.fill((40, 40, 60, 255), special_flags=pygame.BLEND_RGBA_MIN)
-        s.blit(big, big.get_rect(center=(W // 2 - 190, 412)))
+        s.blit(big, big.get_rect(center=(W // 2 - 190, 412 + down)))
         lines = [sk["name"] + "  -  " + m.upper()]
         if self.skin_credit(sk):
             lines.append(self.skin_credit(sk))
@@ -13061,7 +13074,7 @@ class Game:
             img = f.render(ln, True, (255, 255, 255) if j == 0 else (255, 220, 120)
                            if ln == self.skin_credit(sk) else
                            ((150, 230, 160) if self.skin_unlocked(sk) else (255, 150, 150)))
-            s.blit(img, (W // 2 - 80, 368 + j * 44))
+            s.blit(img, (W // 2 - 80, 368 + down + j * (38 if down else 44)))
         h = self.small.render("LEFT/RIGHT: skin type   UP/DOWN: colour   ENTER / click: equip   "
                               "TAB or 1-8: game mode   C: create   R: reload   ESC: back", True,
                               (130, 140, 180))
