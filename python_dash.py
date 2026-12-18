@@ -8087,7 +8087,8 @@ DIFF_SORTS = [("all", "NORMAL"), ("easy_first", "EASIEST"), ("hard_first", "HARD
 RECENT_COUNT = 20
 CARD_H, CARD_GAP, CARD_TOP, CARD_X, CARD_W = 68, 8, 104, 50, 860
 HOME_BUTTONS = [("PLAY", (90, 230, 120)), ("BUILD LEVELS", (120, 200, 255)),
-                ("SKINS", (120, 255, 220)), ("SONGS", (255, 150, 230)),
+                ("SKINS", (120, 255, 220)), ("EVENTS", (255, 200, 120)),
+                ("SONGS", (255, 150, 230)),
                 ("SETTINGS", (255, 210, 90)), ("QUIT", (220, 120, 150))]
 SETTING_INFO = [
     ("account", "Account", "Your account name goes on levels you export: \"[Level] by [you]\""),
@@ -9111,7 +9112,7 @@ class Game:
                 self.start_level_music()
         else:
             self.go_home()
-            self.sel = 4
+            self.sel = 5
 
     # ---- navigation ---------------------------------------------------------------
     def quit(self):
@@ -10624,8 +10625,8 @@ class Game:
             self.play_event(e)
 
     def home_rect(self, i):
-        r = pygame.Rect(0, 0, 340, 42)
-        r.midtop = (W // 2, 188 + i * 48)
+        r = pygame.Rect(0, 0, 340, 38)
+        r.midtop = (W // 2, 184 + i * 42)
         return r
 
     def home_activate(self, i):
@@ -10636,10 +10637,12 @@ class Game:
         elif i == 2:
             self.open_skins()
         elif i == 3:
+            self.open_events()
+        elif i == 4:
             if self.open_folder(MUSIC_DIR):
                 self.say("Put .mp3 / .ogg / .wav files in this folder, then pick them "
                          "in the editor with SONGS")
-        elif i == 4:
+        elif i == 5:
             self.open_settings("home")
         else:
             self.quit()
@@ -12425,7 +12428,7 @@ class Game:
         if e.type == pygame.KEYDOWN:
             if e.key == pygame.K_ESCAPE:
                 self.go_home()
-                self.sel = 0
+                self.sel = 3
             elif e.key in (pygame.K_LEFT, pygame.K_a, pygame.K_TAB) and evs:
                 self.ev_sel = (self.ev_sel - 1) % len(evs)
             elif e.key in (pygame.K_RIGHT, pygame.K_d) and evs:
