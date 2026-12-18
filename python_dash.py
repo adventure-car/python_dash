@@ -4060,6 +4060,160 @@ def find_skin(mode, sid):
     return SKINS[mode][0]
 
 
+# --------------------------------------------------------------------------
+# Player-made skins: 16 x 16 pixel pictures kept in the repo's skins/ folder (one .json
+# per skin, put there when AXO or AugmentedMagic approve a submitted skin).  A file:
+#   {"name": "Snowman", "mode": "cube", "creator": "AXO", "unlock": null,
+#    "colors": ["classic", "inferno"], "pixels": ["....OOOO....", ...16 rows of 16]}
+# Pixels: "." = empty, P / S = the colour option's primary / secondary colour,
+# O = outline (black ink), and fixed colours W white, K black, R red, Y yellow, B blue,
+# G grey, N brown, E green.  skins/_skins.json can hide a skin or change its unlock or
+# creator: {"snowman.json": {"hidden": true}}.
+# --------------------------------------------------------------------------
+SKIN_GRID = 16
+SKIN_PIXELS = {"P": None, "S": None, "O": INK, "W": (255, 255, 255), "K": (12, 12, 18),
+               "R": (230, 50, 50), "Y": (255, 220, 60), "B": (60, 120, 255),
+               "G": (150, 150, 165), "N": (130, 80, 40), "E": (40, 170, 70)}
+SKIN_COLOR_CHOICES = ["classic", "inferno", "ocean", "royal", "bubblegum", "mono", "red",
+                      "orange", "yellow", "blue", "toxic"]
+SKIN_NAME_MAX, SKIN_CREATOR_MAX = 20, 16
+REPO_SKINS_FOLDER = "skins"
+REPO_SKINS_DIR = os.path.join(DATA_DIR, "repo_skins")
+MY_SKINS_DIR = os.path.join(DATA_DIR, "my_skins")        # designer drafts
+
+
+def palette_name(pal):
+    return pal.capitalize()
+
+
+def clean_skin(j):
+    """A skin file made safe, or None if it isn't one."""
+    if not isinstance(j, dict) or j.get("mode") not in MODE_ORDER:
+        return None
+    rows = j.get("pixels")
+    if not isinstance(rows, list) or len(rows) != SKIN_GRID:
+        return None
+    rows = [str(r) for r in rows]
+    if any(len(r) != SKIN_GRID or any(c != "." and c not in SKIN_PIXELS for c in r)
+           for r in rows):
+        return None
+    if all(c == "." for r in rows for c in r):
+        return None
+    name = " ".join(str(j.get("name") or "").split())[:SKIN_NAME_MAX] or "Custom"
+    cols = [c for c in (j.get("colors") or []) if c in SKIN_COLOR_CHOICES]
+    cols = list(dict.fromkeys(cols)) or ["classic"]
+    u = j.get("unlock")
+    return {"name": name, "mode": j["mode"], "pixels": rows, "colors": cols,
+            "creator": " ".join(str(j.get("creator") or "").split())[:SKIN_CREATOR_MAX],
+            "unlock": u if isinstance(u, str) and u.strip() else None}
+
+
+def custom_skin_entries(fn, sk):
+    """A skin file as a skin type: one SKINS entry per colour option."""
+    tid = "custom:" + fn
+    return [dict(id=tid + ":" + pal, name=(sk["name"] if len(sk["colors"]) == 1 else
+                                           "%s (%s)" % (sk["name"], palette_name(pal))),
+                 type=tid, type_name=sk["name"], color=palette_name(pal),
+                 a=PALETTES[pal][0], b=PALETTES[pal][1], style="custom",
+                 unlock=sk["unlock"], pixels=sk["pixels"], creator=sk["creator"])
+            for pal in sk["colors"]]
+
+
+def set_custom_skins(skins):
+    """Put player-made skins ({file name: clean skin}) into SKINS, after the built-in ones
+    (replacing any from before)."""
+    for m in MODE_ORDER:
+        SKINS[m] = [sk for sk in SKINS[m] if sk["style"] != "custom"]
+    for fn in sorted(skins, key=lambda f: skins[f]["name"].lower()):
+        SKINS[skins[fn]["mode"]] += custom_skin_entries(fn, skins[fn])
+    _custom_body.clear()
+
+
+def read_skin_folder(folder):
+    """{file name: clean skin} for the skin files in a folder (and its _skins.json)."""
+    out = {}
+    try:
+        names = sorted(os.listdir(folder))
+    except OSError:
+        return out
+    try:
+        with open(os.path.join(folder, "_skins.json")) as f:
+            over = json.load(f)
+        over = over if isinstance(over, dict) else {}
+    except (OSError, ValueError):
+        over = {}
+    for fn in names:
+        if not fn.endswith(".json") or fn.startswith("_"):
+            continue
+        try:
+            with open(os.path.join(folder, fn)) as f:
+                j = json.load(f)
+        except (OSError, ValueError):
+            continue
+        o = over.get(fn) if isinstance(over.get(fn), dict) else {}
+        if o.get("hidden"):
+            continue
+        j = dict(j, **{k: o[k] for k in ("unlock", "creator", "name") if k in o}) \
+            if isinstance(j, dict) else j
+        sk = clean_skin(j)
+        if sk:
+            out[fn] = sk
+    return out
+
+
+def fetch_repo_skins(out):
+    """Download the repo's skins/ folder into REPO_SKINS_DIR (kept for offline use)."""
+    try:
+        files = repo_list(REPO_SKINS_FOLDER, (".json",))
+        os.makedirs(REPO_SKINS_DIR, exist_ok=True)
+        keep = set()
+        for fn, url in files:
+            fn = os.path.basename(fn)
+            try:
+                raw = http_get(url)
+                j = json.loads(raw.decode("utf-8"))
+                if not fn.startswith("_") and not clean_skin(j):
+                    continue
+            except Exception:
+                continue
+            keep.add(fn)
+            with open(os.path.join(REPO_SKINS_DIR, fn), "wb") as f:
+                f.write(raw)
+        for fn in os.listdir(REPO_SKINS_DIR):          # removed from the repo
+            if fn.endswith(".json") and fn not in keep:
+                try:
+                    os.remove(os.path.join(REPO_SKINS_DIR, fn))
+                except OSError:
+                    pass
+        out["status"] = "ok"
+    except Exception:
+        out["status"] = "error"
+
+
+_custom_body = {}           # (pixels, a, b, size) -> the drawn picture
+
+
+def skin_picture(rows, a, b, px):
+    """A 16 x 16 skin drawn with px-sized pixels."""
+    key = (tuple(rows), tuple(a), tuple(b), px)
+    img = _custom_body.get(key)
+    if img is None:
+        img = pygame.Surface((SKIN_GRID * px, SKIN_GRID * px), pygame.SRCALPHA)
+        for y, row in enumerate(rows):
+            for x, c in enumerate(row):
+                if c == ".":
+                    continue
+                col = a if c == "P" else b if c == "S" else SKIN_PIXELS[c]
+                img.fill(col, (x * px, y * px, px, px))
+        _custom_body[key] = img
+    return img
+
+
+# where a player-made picture goes on the 64 x 64 sprite: modes with legs or a
+# propeller keep them (drawn by the game) and the picture is their body
+CUSTOM_BODY_AT = {"robot": (2, 16, 10), "spider": (2, 16, 8), "swing": (2, 17, 20)}
+
+
 def draw_axolotl(s, x, y, size=1.0, body=(255, 150, 200), gill=(255, 80, 150), t=0,
                  flip=False):
     """A little axolotl facing right (left with flip=True), centred on (x, y).
@@ -4454,6 +4608,22 @@ def _shrunk(s, f, draw):
 
 
 def make_sprite(p, skin=None):
+    if skin and skin["style"] == "custom":           # a player-made pixel skin
+        m = p.mode
+        if m in CUSTOM_BODY_AT:
+            px, x, y = CUSTOM_BODY_AT[m]
+            s = make_sprite(p, dict(skin, style="classic"))
+            if m == "robot":
+                s.fill((0, 0, 0, 0), (17, 8, 31, 34))      # (legs stay, body goes)
+            elif m == "spider":
+                s.fill((0, 0, 0, 0), (17, 17, 30, 21))
+            else:
+                s.fill((0, 0, 0, 0), (20, 24, 26, 24))
+            s.blit(skin_picture(skin["pixels"], skin["a"], skin["b"], px), (x, y))
+            return s
+        s = pygame.Surface((64, 64), pygame.SRCALPHA)
+        s.blit(skin_picture(skin["pixels"], skin["a"], skin["b"], 4), (0, 0))
+        return s
     if skin and skin["style"] == "striped":         # the classic look, with stripes
         base = make_sprite(p, dict(skin, style="classic"))
         a = tuple(skin["a"])
@@ -7883,6 +8053,10 @@ class Game:
         self.repo_main = {"status": "loading"}     # main levels from the repo's main_levels/
         self.repo_main_applied = False
         run_bg(fetch_repo_main_levels, self.repo_main)
+        set_custom_skins(read_skin_folder(REPO_SKINS_DIR))   # player-made skins (saved copy)
+        self.repo_skins = {"status": "loading"}             # ...and the repo's newest ones
+        self.repo_skins_applied = False
+        run_bg(fetch_repo_skins, self.repo_skins)
         self.move_old_downloads()
         self.other = []
         self.empty_lines = []
@@ -10318,6 +10492,8 @@ class Game:
             self.editor.handle(e)
         elif st == "skins":
             self.skins_event(e)
+        elif st == "skindesign":
+            self.designer_event(e)
         elif st == "account":
             self.account_event(e)
         else:
@@ -10926,6 +11102,11 @@ class Game:
             self._mode_cache.clear()
             if self.state == "select" and self.tab != ONLINE_TAB:
                 self.go_select(self.sel)
+        if self.repo_skins["status"] == "ok" and not self.repo_skins_applied:
+            self.repo_skins_applied = True    # player-made skins from the repo arrived
+            set_custom_skins(read_skin_folder(REPO_SKINS_DIR))
+            if self.state == "skins":
+                self.set_skin_mode(self.skin_mode)
         if self.toast_t > 0:
             self.toast_t -= 1
         if self.state == "admin":             # notice files dropped into the folder
@@ -11366,6 +11547,9 @@ class Game:
         if st == "skins":
             self.draw_skins()
             return
+        if st == "skindesign":
+            self.draw_designer()
+            return
         if st == "account":
             self.draw_account()
             return
@@ -11802,11 +11986,37 @@ class Game:
     def skin_tab_rect(self, i):
         return pygame.Rect(24 + i * 114, 96, 108, 30)
 
+    SKIN_TYPES_SHOWN = 5             # type cards in view at once (more: they scroll)
+
+    def skin_type_off(self, n):
+        """The first type card in view, keeping the highlighted one in view."""
+        vis = min(n, self.SKIN_TYPES_SHOWN)
+        off = getattr(self, "_skin_off", 0)
+        off = min(max(off, self.skin_type - vis + 1), self.skin_type)
+        self._skin_off = max(0, min(off, n - vis))
+        return self._skin_off
+
     def skin_type_rect(self, i, n):
-        """The skin type cards (Default, Grin, ...), centred in a row."""
+        """The skin type cards (Default, Grin, ...), centred in a row (scrolling when
+        there are more than fit)."""
         w, gap = 150, 12
-        x0 = (W - (n * w + (n - 1) * gap)) // 2
-        return pygame.Rect(x0 + i * (w + gap), 140, w, 122)
+        vis = min(n, self.SKIN_TYPES_SHOWN)
+        j = i - self.skin_type_off(n)
+        if not 0 <= j < vis:
+            return pygame.Rect(-1000, 140, w, 122)          # (scrolled out of view)
+        x0 = (W - (vis * w + (vis - 1) * gap)) // 2
+        return pygame.Rect(x0 + j * (w + gap), 140, w, 122)
+
+    def skin_credit(self, sk):
+        """"by AXO" for a player-made skin ("Your skin" for the player who made it)."""
+        c = sk.get("creator") or ""
+        if not c:
+            return ""
+        mine = self.account and " ".join(c.lower().split()) == " ".join(
+            str(self.account).lower().split())
+        return ("Your skin - by %s" if mine else "by %s") % c
+
+    CREATE_SKIN_BTN = pygame.Rect(20, 20, 150, 40)
 
     def skin_color_rect(self, i, n):
         """The colour options of the highlighted type, centred under the cards."""
@@ -11874,11 +12084,18 @@ class Game:
                 self.equip_skin()
             elif pygame.K_1 <= k <= pygame.K_8:
                 self.set_skin_mode(k - pygame.K_1)
+            elif k == pygame.K_c:
+                self.open_designer()
+        elif e.type == pygame.MOUSEWHEEL:
+            self.set_skin_type(max(0, min(len(types) - 1, self.skin_type - e.y + e.x)))
         elif e.type == pygame.MOUSEMOTION:
             for i in range(len(types)):
                 if self.skin_type_rect(i, len(types)).collidepoint(e.pos) and i != self.skin_type:
                     self.set_skin_type(i)
         elif e.type == pygame.MOUSEBUTTONDOWN and e.button == 1:
+            if self.CREATE_SKIN_BTN.collidepoint(e.pos):
+                self.open_designer()
+                return
             for i in range(len(MODE_ORDER)):
                 if self.skin_tab_rect(i).collidepoint(e.pos):
                     self.set_skin_mode(i)
@@ -11893,6 +12110,366 @@ class Game:
                     self.skin_color = i
                     self.equip_skin()
                     return
+
+    # ---- SKIN DESIGNER: draw a 16 x 16 skin, save drafts, send it for review -------------
+    DES_CELL, DES_X, DES_Y = 24, 20, 96
+    DES_PAINTS = ["P", "S", "O", "W", "R", "Y", "B", "G", "N", "E", "."]   # (K = old black)
+    DES_PAINT_NAMES = {"P": "Primary", "S": "Secondary", "O": "Outline", "W": "White",
+                       "K": "Black", "R": "Red", "Y": "Yellow", "B": "Blue", "G": "Grey",
+                       "N": "Brown", "E": "Green", ".": "Eraser"}
+
+    def open_designer(self, mode=None):
+        m = mode or MODE_ORDER[getattr(self, "skin_mode", 0)]
+        self.des = {"mode": m, "pixels": [["."] * SKIN_GRID for _ in range(SKIN_GRID)],
+                    "paint": "P", "fill": False, "mirror": False, "undo": [], "name": "",
+                    "typing": False, "colors": ["classic"], "pv": "classic", "file": None,
+                    "stroke": False}
+        self.state = "skindesign"
+
+    def des_rects(self):
+        r = {"tabs": [pygame.Rect(20 + i * 78, 58, 72, 28) for i in range(len(MODE_ORDER))],
+             "grid": pygame.Rect(self.DES_X, self.DES_Y, SKIN_GRID * self.DES_CELL,
+                                 SKIN_GRID * self.DES_CELL),
+             "paints": [pygame.Rect(424 + i * 42, 112, 36, 36)
+                        for i in range(len(self.DES_PAINTS))],
+             "colors": [pygame.Rect(424 + i * 46, 272, 40, 40)
+                        for i in range(len(SKIN_COLOR_CHOICES))],
+             "name": pygame.Rect(424, 210, 300, 34)}
+        for i, k in enumerate(("fill", "mirror", "undo", "clear")):
+            r[k] = pygame.Rect(424 + i * 104, 154, 96, 30)
+        for i, k in enumerate(("new", "drafts", "save", "submit")):
+            r[k] = pygame.Rect(424 + i * 130, 470, 120, 36)
+        return r
+
+    def des_cell(self, pos):
+        g = self.des_rects()["grid"]
+        if not g.collidepoint(pos):
+            return None
+        return (pos[0] - g.x) // self.DES_CELL, (pos[1] - g.y) // self.DES_CELL
+
+    def des_push_undo(self):
+        d = self.des
+        d["undo"] = (d["undo"] + [[row[:] for row in d["pixels"]]])[-60:]
+
+    def des_paint(self, cell, code):
+        d = self.des
+        x, y = cell
+        px = d["pixels"]
+        if d["fill"]:
+            old = px[y][x]
+            if old == code:
+                return
+            todo, seen = [(x, y)], set()
+            while todo:
+                cx, cy = todo.pop()
+                if (cx, cy) in seen or not (0 <= cx < SKIN_GRID and 0 <= cy < SKIN_GRID):
+                    continue
+                seen.add((cx, cy))
+                if px[cy][cx] != old:
+                    continue
+                px[cy][cx] = code
+                if d["mirror"]:
+                    px[cy][SKIN_GRID - 1 - cx] = code
+                todo += [(cx + 1, cy), (cx - 1, cy), (cx, cy + 1), (cx, cy - 1)]
+            return
+        px[y][x] = code
+        if d["mirror"]:
+            px[y][SKIN_GRID - 1 - x] = code
+
+    def des_skin(self):
+        """The design as a skin file (None if it's empty)."""
+        d = self.des
+        return clean_skin({"name": d["name"] or "My skin", "mode": d["mode"],
+                           "pixels": ["".join(r) for r in d["pixels"]],
+                           "colors": d["colors"], "creator": self.account or ""})
+
+    def des_drafts(self):
+        try:
+            return sorted(f for f in os.listdir(MY_SKINS_DIR) if f.endswith(".json"))
+        except OSError:
+            return []
+
+    def des_save(self, quiet=False):
+        sk = self.des_skin()
+        if not sk:
+            if not quiet:
+                self.say("Draw something first")
+            return False
+        d = self.des
+        try:
+            os.makedirs(MY_SKINS_DIR, exist_ok=True)
+            if not d["file"]:
+                base, n = slugify(sk["name"]), 2
+                d["file"] = base + ".json"
+                while os.path.exists(os.path.join(MY_SKINS_DIR, d["file"])):
+                    d["file"] = "%s-%d.json" % (base, n)
+                    n += 1
+            with open(os.path.join(MY_SKINS_DIR, d["file"]), "w") as f:
+                json.dump(sk, f)
+        except OSError:
+            self.say("Couldn't save the draft")
+            return False
+        if not quiet:
+            self.say("Saved the draft \"%s\"" % sk["name"])
+        return True
+
+    def des_open_next(self):
+        files = self.des_drafts()
+        if not files:
+            self.say("No drafts yet - SAVE one first")
+            return
+        cur = self.des["file"]
+        fn = files[(files.index(cur) + 1) % len(files)] if cur in files else files[0]
+        try:
+            with open(os.path.join(MY_SKINS_DIR, fn)) as f:
+                sk = clean_skin(json.load(f))
+        except (OSError, ValueError):
+            sk = None
+        if not sk:
+            self.say("Couldn't open %s" % fn)
+            return
+        self.open_designer(sk["mode"])
+        self.des.update(pixels=[list(r) for r in sk["pixels"]], name=sk["name"],
+                        colors=sk["colors"], pv=sk["colors"][0], file=fn)
+        self.say("Opened the draft \"%s\" (%d of %d)" % (sk["name"], files.index(fn) + 1,
+                                                       len(files)))
+
+    def des_submit(self):
+        sk = self.des_skin()
+        if not sk:
+            self.say("Draw something first")
+            return
+        if not self.des["name"].strip():
+            self.say("Give your skin a name first (click the Name box)")
+            return
+        if not self.server_user:
+            self.say("Sign in first so the skin is sent under your name")
+            return
+        self.des_save(quiet=True)
+        token = self.server_user["token"]
+        self.say("Sending \"%s\"..." % sk["name"])
+
+        def send():
+            try:
+                server_call("POST", "/api/skins/submit", {"skin": sk}, token, timeout=30)
+                self.say("Sent \"%s\" - AXO or AugmentedMagic will review it" % sk["name"])
+            except ServerError as ex:
+                if ex.status == 404:
+                    self.say("This server can't take skins yet - ask AXO or AugmentedMagic "
+                             "to update it")
+                else:
+                    self.say("Couldn't send it: %s" % ex)
+        run_bg(send)
+
+    def designer_event(self, e):
+        d = self.des
+        r = self.des_rects()
+        if e.type == pygame.KEYDOWN:
+            k = e.key
+            cmd = e.mod & (pygame.KMOD_CTRL | pygame.KMOD_META)
+            if d["typing"]:
+                if k in (pygame.K_ESCAPE, pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_TAB):
+                    d["typing"] = False
+                elif k == pygame.K_BACKSPACE:
+                    d["name"] = d["name"][:-1]
+                elif cmd and k == pygame.K_v:
+                    d["name"] = (d["name"] + self.clipboard_text())[:SKIN_NAME_MAX]
+                elif e.unicode and e.unicode.isprintable() and not cmd \
+                        and len(d["name"]) < SKIN_NAME_MAX:
+                    d["name"] += e.unicode
+                return
+            if k == pygame.K_ESCAPE:
+                if self.des_skin():
+                    self.des_save(quiet=True)          # (never lose a drawing)
+                self.state = "skins"
+                self.set_skin_mode(MODE_ORDER.index(d["mode"]))
+            elif cmd and k == pygame.K_z:
+                if d["undo"]:
+                    d["pixels"] = d["undo"].pop()
+            elif cmd and k == pygame.K_s:
+                self.des_save()
+            elif k == pygame.K_f:
+                d["fill"] = not d["fill"]
+            elif k == pygame.K_m:
+                d["mirror"] = not d["mirror"]
+            elif k == pygame.K_TAB:
+                i = MODE_ORDER.index(d["mode"])
+                d["mode"] = MODE_ORDER[(i + (-1 if e.mod & pygame.KMOD_SHIFT else 1))
+                                       % len(MODE_ORDER)]
+            elif pygame.K_1 <= k <= pygame.K_9 or k == pygame.K_0:
+                i = 9 if k == pygame.K_0 else k - pygame.K_1
+                d["paint"] = self.DES_PAINTS[min(i, len(self.DES_PAINTS) - 1)]
+            elif k == pygame.K_e:
+                d["paint"] = "."
+        elif e.type == pygame.MOUSEBUTTONDOWN and e.button in (1, 3):
+            pos = e.pos
+            cell = self.des_cell(pos)
+            if cell:
+                self.des_push_undo()
+                d["stroke"] = e.button
+                self.des_paint(cell, d["paint"] if e.button == 1 else ".")
+                return
+            d["typing"] = r["name"].collidepoint(pos)
+            if e.button != 1:
+                return
+            for i, t in enumerate(r["tabs"]):
+                if t.collidepoint(pos):
+                    d["mode"] = MODE_ORDER[i]
+            for i, t in enumerate(r["paints"]):
+                if t.collidepoint(pos):
+                    d["paint"] = self.DES_PAINTS[i]
+            for i, t in enumerate(r["colors"]):
+                if t.collidepoint(pos):
+                    pal = SKIN_COLOR_CHOICES[i]
+                    if pal in d["colors"] and d["pv"] == pal and len(d["colors"]) > 1:
+                        d["colors"] = [c for c in d["colors"] if c != pal]
+                        d["pv"] = d["colors"][0]
+                    else:
+                        if pal not in d["colors"]:
+                            d["colors"] = [c for c in SKIN_COLOR_CHOICES
+                                           if c in d["colors"] or c == pal]
+                        d["pv"] = pal
+            if r["fill"].collidepoint(pos):
+                d["fill"] = not d["fill"]
+            elif r["mirror"].collidepoint(pos):
+                d["mirror"] = not d["mirror"]
+            elif r["undo"].collidepoint(pos) and d["undo"]:
+                d["pixels"] = d["undo"].pop()
+            elif r["clear"].collidepoint(pos):
+                self.des_push_undo()
+                d["pixels"] = [["."] * SKIN_GRID for _ in range(SKIN_GRID)]
+            elif r["new"].collidepoint(pos):
+                if self.des_skin():
+                    self.des_save(quiet=True)
+                self.open_designer(d["mode"])
+            elif r["drafts"].collidepoint(pos):
+                if self.des_skin():
+                    self.des_save(quiet=True)
+                self.des_open_next()
+            elif r["save"].collidepoint(pos):
+                self.des_save()
+            elif r["submit"].collidepoint(pos):
+                self.des_submit()
+        elif e.type == pygame.MOUSEBUTTONUP:
+            d["stroke"] = False
+        elif e.type == pygame.MOUSEMOTION and d["stroke"]:
+            cell = self.des_cell(e.pos)
+            if cell and not d["fill"]:
+                self.des_paint(cell, d["paint"] if d["stroke"] == 1 else ".")
+
+    def draw_designer(self):
+        s = self.screen
+        d = self.des
+        r = self.des_rects()
+        mx, my = pygame.mouse.get_pos()
+        self.draw_menu_bg()
+        s.blit(self.mid.render("SKIN DESIGNER", True, (255, 255, 255)), (20, 16))
+        sub = self.small.render("Draw a 16 x 16 skin. P and S take the colours of each colour "
+                                "option you pick.", True, (150, 160, 200))
+        s.blit(sub, (270, 26))
+        a, b = PALETTES[d["pv"]]
+        for i, t in enumerate(r["tabs"]):                    # game mode tabs
+            on = MODE_ORDER[i] == d["mode"]
+            pygame.draw.rect(s, (40, 46, 90) if on else (16, 19, 42), t, border_radius=6)
+            pygame.draw.rect(s, ACCENT[MODE_ORDER[i]] if on else (60, 68, 120), t,
+                             3 if on else 2, border_radius=6)
+            tt = self.tiny.render(MODE_ORDER[i].upper(), True, (255, 255, 255))
+            s.blit(tt, tt.get_rect(center=t.center))
+        g, c = r["grid"], self.DES_CELL                       # the grid
+        for y in range(SKIN_GRID):
+            for x in range(SKIN_GRID):
+                cr = pygame.Rect(g.x + x * c, g.y + y * c, c, c)
+                code = d["pixels"][y][x]
+                if code == ".":
+                    pygame.draw.rect(s, (34, 36, 58) if (x + y) % 2 else (26, 28, 48), cr)
+                else:
+                    s.fill(a if code == "P" else b if code == "S" else SKIN_PIXELS[code], cr)
+        for i in range(SKIN_GRID + 1):
+            col = (90, 96, 150) if i in (0, SKIN_GRID // 2, SKIN_GRID) else (46, 50, 84)
+            pygame.draw.line(s, col, (g.x + i * c, g.y), (g.x + i * c, g.bottom))
+            pygame.draw.line(s, col, (g.x, g.y + i * c), (g.right, g.y + i * c))
+        if d["mirror"]:
+            pygame.draw.line(s, (255, 220, 90), (g.centerx, g.y), (g.centerx, g.bottom), 2)
+        cell = self.des_cell((mx, my))
+        if cell:
+            pygame.draw.rect(s, (255, 255, 255), (g.x + cell[0] * c, g.y + cell[1] * c, c, c), 2)
+        s.blit(self.small.render("Paint (keys 1-9, 0;  E = eraser;  O = outline)", True,
+                                 (200, 205, 235)), (424, 92))
+        for i, t in enumerate(r["paints"]):                   # paints
+            code = self.DES_PAINTS[i]
+            if code == ".":
+                pygame.draw.rect(s, (30, 32, 52), t)
+                pygame.draw.line(s, (255, 90, 90), t.topleft, t.bottomright, 3)
+            else:
+                s.fill(a if code == "P" else b if code == "S" else SKIN_PIXELS[code], t)
+                if code in "PSO":
+                    lt = self.small.render(code, True, (255, 255, 255) if code == "O" else INK)
+                    s.blit(lt, lt.get_rect(center=t.center))
+            pygame.draw.rect(s, (255, 230, 90) if d["paint"] == code else (70, 76, 120), t,
+                             3 if d["paint"] == code else 1)
+        for k, label in (("fill", "FILL (F)"), ("mirror", "MIRROR (M)"), ("undo", "UNDO"),
+                         ("clear", "CLEAR")):
+            on = d.get(k) is True
+            t = r[k]
+            pygame.draw.rect(s, (50, 90, 70) if on else (30, 34, 70), t, border_radius=6)
+            pygame.draw.rect(s, (120, 230, 150) if on else (80, 88, 140), t, 2, border_radius=6)
+            lt = self.small.render(label, True, (255, 255, 255))
+            s.blit(lt, lt.get_rect(center=t.center))
+        s.blit(self.small.render("Name", True, (200, 205, 235)), (r["name"].x, r["name"].y - 18))
+        nf = r["name"]
+        pygame.draw.rect(s, (8, 8, 20), nf, border_radius=6)
+        pygame.draw.rect(s, (255, 230, 90) if d["typing"] else (80, 88, 140), nf, 2,
+                         border_radius=6)
+        cur = "|" if d["typing"] and (pygame.time.get_ticks() // 450) % 2 == 0 else ""
+        nt = self.font.render((d["name"] or ("" if d["typing"] else "click to name it")) + cur,
+                              True, (255, 255, 255) if d["name"] else (120, 125, 160))
+        s.blit(nt, (nf.x + 8, nf.centery - nt.get_height() // 2))
+        s.blit(self.small.render("Colour options (click to add, click again to remove)", True,
+                                 (200, 205, 235)), (424, 252))
+        for i, t in enumerate(r["colors"]):                   # colour options
+            pal = SKIN_COLOR_CHOICES[i]
+            on = pal in d["colors"]
+            pa, pb = PALETTES[pal]
+            dim = (lambda col: col) if on else (lambda col: tuple(int(v * 0.3) for v in col))
+            pygame.draw.circle(s, dim(pa), t.center, 17)
+            pygame.draw.circle(s, dim(pb), t.center, 7)
+            if pal == d["pv"]:
+                pygame.draw.circle(s, (255, 230, 90), t.center, 20, 3)
+        s.blit(self.small.render("Showing: %s   (%d colour option%s)" % (
+            palette_name(d["pv"]), len(d["colors"]), "" if len(d["colors"]) == 1 else "s"),
+            True, (160, 170, 210)), (424, 318))
+        sk = self.des_skin()                                   # animated preview
+        if sk:
+            dummy = Player()
+            dummy.mode, dummy.anim, dummy.on_ground = d["mode"], self.menu_t, True
+            ent = custom_skin_entries("draft", dict(sk, colors=[d["pv"]]))[0]
+            spr = pygame.transform.rotozoom(make_sprite(dummy, ent),
+                                            -self.menu_t * 3 if d["mode"] == "cube" else 0, 2)
+            s.blit(spr, spr.get_rect(center=(520, 392)))
+            by = self.account or "you"
+            s.blit(self.font.render("\"%s\" by %s" % (sk["name"], by), True,
+                                    (255, 220, 120)), (620, 360))
+            s.blit(self.small.render("%s skin - %s" % (d["mode"].upper(), (
+                "the game draws the legs" if d["mode"] in ("robot", "spider") else
+                "the game draws the propeller" if d["mode"] == "swing" else
+                "fills the whole player")), True, (160, 170, 210)), (620, 392))
+        else:
+            s.blit(self.font.render("Your preview shows here", True, (120, 125, 160)),
+                   (470, 380))
+        for k, label in (("new", "NEW"), ("drafts", "DRAFTS (%d)" % len(self.des_drafts())),
+                         ("save", "SAVE DRAFT"), ("submit", "SUBMIT")):
+            t = r[k]
+            hov = t.collidepoint((mx, my))
+            col = (120, 240, 150) if k == "submit" else (120, 200, 255)
+            pygame.draw.rect(s, (40, 60, 90) if hov else (24, 30, 60), t, border_radius=8)
+            pygame.draw.rect(s, col, t, 2, border_radius=8)
+            lt = self.small.render(label, True, (255, 255, 255))
+            s.blit(lt, lt.get_rect(center=t.center))
+        h = self.small.render("left click: paint   right click: erase   CTRL+Z: undo   "
+                              "TAB: game mode   ESC: back (your drawing is saved as a draft)",
+                              True, (130, 140, 180))
+        s.blit(h, (W // 2 - h.get_width() // 2, H - 26))
+        self.present()
 
     def draw_padlock(self, x, y, k=1.0):
         s = self.screen
@@ -11930,6 +12507,8 @@ class Game:
         # the skin types
         for i, (tid, tname, cols) in enumerate(types):
             r = self.skin_type_rect(i, len(types))
+            if r.x < 0:
+                continue                                    # (scrolled out of view)
             sel, eq = i == self.skin_type, tid == equipped["type"]
             shown = cols[self.skin_color] if sel else cols[self.skin_pick(m, i)]
             ok = any(self.skin_unlocked(c) for c in cols)
@@ -11947,11 +12526,24 @@ class Game:
             s.blit(nm, (r.centerx - nm.get_width() // 2, r.y + 82))
             n_ok = sum(1 for c in cols if self.skin_unlocked(c))
             tag = ("EQUIPPED" if eq else "LOCKED" if not ok else
-                   "%d of %d colours" % (n_ok, len(cols)) if len(cols) > 1 else "")
+                   "%d of %d colours" % (n_ok, len(cols)) if len(cols) > 1 else
+                   self.skin_credit(cols[0]))
             if tag:
                 tg = self.tiny.render(tag, True, (255, 230, 90) if eq else (255, 120, 120)
                                       if not ok else (160, 200, 255))
                 s.blit(tg, (r.centerx - tg.get_width() // 2, r.y + 102))
+        off, vis = self.skin_type_off(len(types)), min(len(types), self.SKIN_TYPES_SHOWN)
+        for more, x in ((off > 0, 14), (off + vis < len(types), W - 34)):   # scroll arrows
+            if more:
+                d = -1 if x < W // 2 else 1
+                pygame.draw.polygon(s, (220, 225, 255), [(x + 10 - 8 * d, 186), (x + 10 + 8 * d, 201),
+                                                         (x + 10 - 8 * d, 216)])
+        b = self.CREATE_SKIN_BTN                                # make your own skin
+        hov = b.collidepoint((mx, my))
+        pygame.draw.rect(s, (60, 120, 80) if hov else (34, 70, 50), b, border_radius=8)
+        pygame.draw.rect(s, (120, 240, 150), b, 2, border_radius=8)
+        bt = self.font.render("CREATE (C)", True, (255, 255, 255))
+        s.blit(bt, bt.get_rect(center=b.center))
         # the highlighted type's colours
         cols = types[self.skin_type][2]
         for i, sk in enumerate(cols):
@@ -11979,17 +12571,21 @@ class Game:
             big.fill((40, 40, 60, 255), special_flags=pygame.BLEND_RGBA_MIN)
         s.blit(big, big.get_rect(center=(W // 2 - 190, 412)))
         lines = [sk["name"] + "  -  " + m.upper()]
+        if self.skin_credit(sk):
+            lines.append(self.skin_credit(sk))
         if self.skin_unlocked(sk):
             lines.append("Equipped" if sk["id"] == equipped["id"] else "Click or ENTER to equip")
         else:
             lines.append(self.unlock_hint(sk))
         for j, ln in enumerate(lines):
             f = self.mid if j == 0 else self.font
-            img = f.render(ln, True, (255, 255, 255) if j == 0 else
+            img = f.render(ln, True, (255, 255, 255) if j == 0 else (255, 220, 120)
+                           if ln == self.skin_credit(sk) else
                            ((150, 230, 160) if self.skin_unlocked(sk) else (255, 150, 150)))
             s.blit(img, (W // 2 - 80, 368 + j * 44))
         h = self.small.render("LEFT/RIGHT: skin type   UP/DOWN: colour   ENTER / click: equip   "
-                              "TAB or 1-8: game mode   ESC: back", True, (130, 140, 180))
+                              "TAB or 1-8: game mode   C: make a skin   ESC: back", True,
+                              (130, 140, 180))
         s.blit(h, (W // 2 - h.get_width() // 2, H - 26))
         self.present()
 
