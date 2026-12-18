@@ -8,7 +8,6 @@
   "classic"
  ],
  "pixels": [
-  "....OOOOOOOO....",
   "...ONNNNNNNNO...",
   "..ONNWNNNNWNNO..",
   "..ONNKNNNNKNNO..",
@@ -16,13 +15,14 @@
   "..ONNWNNNNWNNO..",
   "..ONNNWWWWNNNO..",
   "...ONNNNNNNNO...",
-  ".OOONNNNNNNNOOO.",
-  "ONNNNNNRRNNNNNNO",
-  "OWWNNNNNNNNNNWWO",
-  ".OOONNNRRNNNOOO.",
+  "..OONNNNNNNNOO..",
+  ".ONNNNNRRNNNNNO.",
+  ".OWNNNNNNNNNNWO.",
+  "..OONNNRRNNNOO..",
   "...ONNNNNNNNO...",
   "...ONNNPPNNNO...",
   "...ONNNNNNNNO...",
-  "...OOOOOOOOOO..."
+  "...OOOOOOOOOO...",
+  "................"
  ]
 }
