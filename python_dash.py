@@ -135,7 +135,9 @@ Level editor
                          lock: a group moves along with you, shake: the camera, the
                          whole screen or a group; camera triggers can also rotate)
   SETUP (OBJECTS tab): click a pad or orb - or select some and press O - to set it up:
-  an infinite orb (works every time you touch it), and no / custom particles.
+  an infinite orb (works every time you touch it), no / custom particles, and its
+  rotation.  , and . turn the pad / orb under the mouse (or the selected ones) 15 degrees
+  - a dash orb dashes the way it points (up to 75 degrees up or down).
   D BLOCK (OBJECTS tab): click a block or slope to put a D block on it - the wave
   slides along it like the floor / ceiling instead of dying (it still dies flying into
   its side, and spikes still kill).  Invisible in play; a "D" badge in the editor.
@@ -232,7 +234,7 @@ def net_request(method, url, data=None, headers=None, timeout=15):
 # --------------------------------------------------------------------------
 # Constants
 # --------------------------------------------------------------------------
-GAME_VERSION = "0.9.8"      # shown on the home screen, the pause menu and the launcher
+GAME_VERSION = "0.9.9"      # shown on the home screen, the pause menu and the launcher
 MAX_COINS = 5               # coins one level can have (more are left out when it loads)
 W, H = 960, 540
 FPS = 60
@@ -3555,13 +3557,16 @@ class Player:
         self.on_ground = False
         self.robot_jumping = False
 
-    def pad_orb(self, fx, power, level):
+    def pad_orb(self, fx, power, level, angle=0):
         """Do what a pad or orb does (see PAD_FX / ORB_FX)."""
         self.robot_jumping = False
         if fx in ("dash", "gdash"):
             if fx == "gdash":
                 self.g = -self.g
-            self.vy = 0.0
+            # a dash orb flies the way it points (turned in the editor; 0 = straight ahead)
+            a = max(-DASH_ANGLE_MAX, min(DASH_ANGLE_MAX, angle))
+            self.dash_vy = -math.tan(math.radians(a)) * self.speed
+            self.vy = self.dash_vy
             self.dash = 1
             self.on_ground = False
             return
@@ -3617,7 +3622,7 @@ class Player:
             if self.dash > DASH_MAX or (self.dash > DASH_MIN and not held):
                 self.dash = 0            # ...until you let go (or it runs out)
             else:
-                self.vy = 0.0
+                self.vy = getattr(self, "dash_vy", 0.0)
                 self.buffer = 0
                 self.on_ground = False
                 return
@@ -3886,7 +3891,8 @@ class Player:
                         self.clicked = False
                     if not multi:
                         self.used_orbs = self.used_orbs | {key}
-                    self.pad_orb(*ORB_FX[orb_base(k)], lv)
+                    self.pad_orb(*ORB_FX[orb_base(k)], lv,
+                                 angle=(o.opts or {}).get("angle", 0))
                     obj_burst(game, o, PAD_ORB_COLOR[k], 14)
         self.touching = frozenset(now_touching)
 
@@ -4805,6 +4811,24 @@ def save_new_account(accounts, key, root=None):
     return None
 
 
+def change_account_password(accounts, key, new_password, root=None):
+    """Give an account (on this computer, or in the shared online folder) a new password.
+    Error message or None.  (Its progress stays where it is.)"""
+    u = dict(accounts["users"][key])
+    salt = os.urandom(16)
+    u["salt"], u["hash"] = salt.hex(), hash_password(new_password, salt)
+    if not root:
+        local = _read_local_accounts()
+        local["users"][key] = u
+        ok = write_json(ACCOUNTS_PATH, local)
+    else:
+        ok = write_json(os.path.join(root, "users", user_file_name(key)), u)
+    if not ok:
+        return "Couldn't save the new password"
+    accounts["users"][key] = u
+    return None
+
+
 def hash_password(password, salt):
     return hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, 120000).hex()
 
@@ -5466,7 +5490,8 @@ def trigger_fields(cfg):
 
 
 OBJ_SETUP_DEFAULT = {"multi": False, "particles": "normal", "pcolor": 0, "pcount": 14,
-                     "psize": 0}
+                     "psize": 0, "angle": 0}
+DASH_ANGLE_MAX = 75         # a dash orb turned further than this still dashes at 75 degrees
 
 
 def clean_objsetup(j):
@@ -5477,7 +5502,8 @@ def clean_objsetup(j):
     out["multi"] = bool(j.get("multi"))
     if j.get("particles") in ("none", "custom"):
         out["particles"] = j["particles"]
-    for k, lo, hi in (("pcolor", 0, COLOR_SLOTS - 1), ("pcount", 1, 80), ("psize", 0, 14)):
+    for k, lo, hi in (("pcolor", 0, COLOR_SLOTS - 1), ("pcount", 1, 80), ("psize", 0, 14),
+                      ("angle", -180, 180)):
         try:
             out[k] = max(lo, min(hi, int(float(j.get(k, out[k])))))
         except (TypeError, ValueError):
@@ -5556,7 +5582,8 @@ def _trigger_fields(cfg):
                 ("pcolor", "Custom colour (0 = its own)", "int",
                  (0, COLOR_SLOTS - 1, 1)),
                 ("pcount", "Custom amount", "int", (1, 80, 1)),
-                ("psize", "Custom size (0 = normal)", "int", (0, 14, 1))]
+                ("psize", "Custom size (0 = normal)", "int", (0, 14, 1)),
+                ("angle", "Rotation (degrees, + = anticlockwise)", "int", (-180, 180, 15))]
     if t == "count":
         return [("item", "Counter (item id)", "int", (1, COUNTER_MAX, 1)),
                 ("counts", "Counts", "choice", [("passing", "Passing this trigger"),
@@ -5713,6 +5740,33 @@ class Editor:
         """The pads and orbs in the selection."""
         return [(c, r) for kind, c, r, v in self.selected()
                 if kind == "cell" and (v[0] in PADS or v[0] in ORBS)]
+
+    def turn_objects(self, deg):
+        """, / . : turn the selected pads and orbs (or the one under the mouse) by 15
+        degrees - anticlockwise / clockwise.  Dash orbs dash the way they point."""
+        d = self.data
+        if self.sel:
+            cells = self.setup_cells()
+        else:
+            mx, my = pygame.mouse.get_pos()
+            k = self.covering(d.cells, *self.cell_at(mx, my)) if CEIL <= my < FLOOR else None
+            cells = [k] if k and (d.cells[k][0] in PADS or d.cells[k][0] in ORBS) else []
+        if not cells:
+            self.say("Point at a pad or orb (or select some) and press , or . to turn it")
+            return
+        self.push_undo()
+        for k in cells:
+            o = dict(d.obj_opts.get(k) or OBJ_SETUP_DEFAULT)
+            a = (o.get("angle", 0) + deg + 180) % 360 - 180
+            o["angle"] = a
+            o = clean_objsetup(o)
+            if o == OBJ_SETUP_DEFAULT:
+                d.obj_opts.pop(k, None)
+            else:
+                d.obj_opts[k] = o
+        self.dirty = True
+        self.say("Turned to %d degrees" % d.obj_opts.get(cells[0], OBJ_SETUP_DEFAULT)["angle"]
+                 if len(cells) == 1 else "Turned %d pads / orbs" % len(cells))
 
     def setup_selection(self):
         cells = self.setup_cells()
@@ -6806,6 +6860,8 @@ class Editor:
             self.next_layer()
         elif k == pygame.K_m:
             self.toggle_preview()
+        elif k in (pygame.K_COMMA, pygame.K_PERIOD):    # turn pads / orbs by 15 degrees
+            self.turn_objects(15 if k == pygame.K_COMMA else -15)
         elif k == pygame.K_LEFTBRACKET:
             self.group = max(0, self.group - 1)
         elif k == pygame.K_RIGHTBRACKET:
@@ -7318,7 +7374,10 @@ class Editor:
             return
         for (c, r), (kind, flip, grp, colr) in d.cells.items():
             if lo <= c <= hi and rlo <= r <= rhi:
-                g.draw_obj(Obj(kind, c, r, flip=flip, color=colr), cam, acc)
+                ob = Obj(kind, c, r, flip=flip, color=colr)
+                if (c, r) in d.obj_opts and (kind in PADS or kind in ORBS):
+                    ob.opts = d.obj_opts[(c, r)]         # (turned pads / orbs)
+                g.draw_obj(ob, cam, acc)
                 self.draw_group_tag(grp, c * B - cam, self.row_y(r))
                 if (c, r) in d.dmarks:                  # a D block on it (editor only)
                     self.draw_dmark(c * B - cam + B - 15, self.row_y(r) + 1)
@@ -8377,7 +8436,7 @@ class Game:
         self.state = "account"
 
     def account_fields(self):
-        return 3 if self.acct["mode"] == "signup" else 2
+        return 3 if self.acct["mode"] in ("signup", "password") else 2
 
     def account_geom(self):
         n = self.account_fields()
@@ -8391,8 +8450,50 @@ class Game:
                 "switch": pygame.Rect(box.x + 30, box.bottom + 10, box.w - 60, 30)}
         return box, fields, btns
 
+    def change_password(self):
+        """CHANGE PASSWORD (signed in): the current password, then the new one twice.
+        No approval needed - it changes straight away."""
+        a = self.acct
+        old, new, new2 = a["fields"]
+        if new != new2:
+            a["err"] = "The two new passwords don't match"
+            return
+        if len(new) < PASSWORD_MIN:
+            a["err"] = "Passwords need at least %d characters" % PASSWORD_MIN
+            return
+        if new == old:
+            a["err"] = "That's the password you have now"
+            return
+        if self.server_user:                    # a server account: the server changes it
+            try:
+                server_call("POST", "/api/change_password",
+                            {"old_password": old, "new_password": new},
+                            self.server_user["token"])
+            except ServerError as ex:
+                a["err"] = ("This server can't change passwords yet - ask AXO or "
+                            "AugmentedMagic to update it" if ex.status == 404 else str(ex))
+                a["fields"][0] = ""
+                return
+        else:                                   # an account on this computer / the folder
+            key = account_key(self.account or "")
+            self.accounts = load_accounts(self.acc_root)
+            if not check_login(self.accounts, self.account or "", old):
+                a["err"] = "That isn't your current password"
+                a["fields"][0] = ""
+                return
+            err = change_account_password(self.accounts, key, new, self.acc_root)
+            if err:
+                a["err"] = err
+                return
+            self.known_salts.setdefault(key, set()).add(self.accounts["users"][key]["salt"])
+        self.say("Password changed")
+        self.account_leave()
+
     def account_submit(self):
         a = self.acct
+        if a["mode"] == "password":
+            self.change_password()
+            return
         name, pw, pw2 = a["fields"]
         if SERVER_ON:                  # accounts live on the Python Dash server
             signup = a["mode"] == "signup"
@@ -8481,7 +8582,7 @@ class Game:
                 self.account_submit()
             elif btns["back"].collidepoint(e.pos):
                 self.account_leave()
-            elif btns["switch"].collidepoint(e.pos):
+            elif btns["switch"].collidepoint(e.pos) and a["mode"] != "password":
                 self.open_account("signin" if a["mode"] == "signup" else "signup", a["back"])
             return
         if e.type != pygame.KEYDOWN:
@@ -8505,10 +8606,10 @@ class Game:
             a["fields"][a["sel"]] = a["fields"][a["sel"]][:-1]
             a["err"] = ""
         elif cmd and k == pygame.K_v:
-            limit = ACCOUNT_NAME_MAX if a["sel"] == 0 else 40
+            limit = ACCOUNT_NAME_MAX if a["sel"] == 0 and a["mode"] != "password" else 40
             a["fields"][a["sel"]] = (a["fields"][a["sel"]] + self.clipboard_text())[:limit]
         elif e.unicode and e.unicode.isprintable() and not cmd:
-            limit = ACCOUNT_NAME_MAX if a["sel"] == 0 else 40
+            limit = ACCOUNT_NAME_MAX if a["sel"] == 0 and a["mode"] != "password" else 40
             if len(a["fields"][a["sel"]]) < limit:
                 a["fields"][a["sel"]] += e.unicode
                 a["err"] = ""
@@ -8518,16 +8619,20 @@ class Game:
         a = self.acct
         self.draw_menu_bg()
         signup = a["mode"] == "signup"
-        t = self.big.render("SIGN UP" if signup else "SIGN IN", True, (255, 255, 255))
+        pwmode = a["mode"] == "password"
+        t = self.big.render("CHANGE PASSWORD" if pwmode else "SIGN UP" if signup else "SIGN IN",
+                            True, (255, 255, 255))
         s.blit(t, (W // 2 - t.get_width() // 2, 8))
         box, fields, btns = self.account_geom()
         pygame.draw.rect(s, (20, 24, 50), box, border_radius=14)
         pygame.draw.rect(s, (120, 230, 255), box, 3, border_radius=14)
-        sub = ("Pick a name nobody on this computer has used, and a password"
+        sub = ("Signed in as %s - your current password, then the new one" % self.account
+               if pwmode else "Pick a name nobody on this computer has used, and a password"
                if signup else "Sign in to your account")
         st = self.small.render(sub, True, (150, 160, 200))
         s.blit(st, (box.centerx - st.get_width() // 2, box.y + 16))
-        labels = ["Name", "Password", "Password again"]
+        labels = (["Current password", "New password", "New password again"] if pwmode
+                  else ["Name", "Password", "Password again"])
         cursor = "|" if (pygame.time.get_ticks() // 450) % 2 == 0 else ""
         mx, my = pygame.mouse.get_pos()
         for i, r in enumerate(fields):
@@ -8536,7 +8641,7 @@ class Game:
             pygame.draw.rect(s, (8, 8, 20), r, border_radius=8)
             pygame.draw.rect(s, (255, 230, 90) if on else (60, 68, 120), r, 2, border_radius=8)
             v = a["fields"][i]
-            if i > 0 and not a["show"]:
+            if (i > 0 or pwmode) and not a["show"]:
                 v = "*" * len(v)
             img = self.mid.render(v + (cursor if on else ""), True, (255, 255, 255))
             s.blit(img, (r.x + 12, r.centery - img.get_height() // 2))
@@ -8544,7 +8649,8 @@ class Game:
         pygame.draw.rect(s, (40, 46, 90), sh, border_radius=6)
         tt = self.small.render("HIDE" if a["show"] else "SHOW", True, (220, 225, 245))
         s.blit(tt, (sh.centerx - tt.get_width() // 2, sh.centery - tt.get_height() // 2))
-        for key, label, colr in (("go", "CREATE ACCOUNT" if signup else "SIGN IN",
+        for key, label, colr in (("go", "CHANGE PASSWORD" if pwmode else "CREATE ACCOUNT"
+                                  if signup else "SIGN IN",
                                   (90, 230, 120)), ("back", "BACK", (200, 205, 230))):
             r = btns[key]
             hov = r.collidepoint((mx, my))
@@ -8556,12 +8662,14 @@ class Game:
             et = self.font.render(a["err"], True, (255, 110, 110))
             s.blit(et, (box.centerx - et.get_width() // 2, box.y + 42))
         sw = btns["switch"]
-        msg = "Already have an account?  SIGN IN" if signup else "No account yet?  SIGN UP"
-        tt = self.font.render(msg, True, (255, 230, 90) if sw.collidepoint((mx, my))
-                              else (180, 190, 230))
-        s.blit(tt, (sw.centerx - tt.get_width() // 2, sw.centery - tt.get_height() // 2))
+        if not pwmode:
+            msg = "Already have an account?  SIGN IN" if signup else "No account yet?  SIGN UP"
+            tt = self.font.render(msg, True, (255, 230, 90) if sw.collidepoint((mx, my))
+                                  else (180, 190, 230))
+            s.blit(tt, (sw.centerx - tt.get_width() // 2, sw.centery - tt.get_height() // 2))
         h = self.small.render("TAB / ENTER: next box   ENTER on the last box: "
-                              + ("create" if signup else "sign in") + "   ESC: back",
+                              + ("change it" if pwmode else "create" if signup else "sign in")
+                              + "   ESC: back",
                               True, (130, 140, 180))
         s.blit(h, (W // 2 - h.get_width() // 2, H - 22))
         self.present()
@@ -10239,9 +10347,10 @@ class Game:
     def account_buttons(self):
         """Top-left of the home screen: SIGN IN + SIGN UP, or SIGN OUT when signed in."""
         if self.account:
-            b = {"signout": pygame.Rect(12, 8, 110, 32)}
+            b = {"signout": pygame.Rect(12, 8, 110, 32),
+                 "password": pygame.Rect(128, 8, 120, 32)}
             if self.is_admin():
-                b["admin"] = pygame.Rect(128, 8, 140, 32)
+                b["admin"] = pygame.Rect(254, 8, 140, 32)
             return b
         return {"signin": pygame.Rect(12, 8, 104, 32), "signup": pygame.Rect(122, 8, 104, 32)}
 
@@ -10254,6 +10363,8 @@ class Game:
                         self.sign_out()
                     elif key == "admin":
                         self.go_admin()
+                    elif key == "password":
+                        self.open_account("password")
                     else:
                         self.open_account(key)
                     return
@@ -11021,7 +11132,7 @@ class Game:
         mx, my = pygame.mouse.get_pos()
         for key, r in self.account_buttons().items():
             label = {"signin": "SIGN IN", "signup": "SIGN UP", "signout": "SIGN OUT",
-                     "admin": "MAIN LEVELS"}[key]
+                     "admin": "MAIN LEVELS", "password": "PASSWORD"}[key]
             colr = {"signup": (90, 230, 120), "admin": (255, 210, 90)}.get(key, (120, 230, 255))
             hov = r.collidepoint((mx, my))
             pygame.draw.rect(s, (34, 40, 80) if hov else (16, 19, 42), r, border_radius=8)
@@ -12531,6 +12642,8 @@ class Game:
                 self.draw_small_portal(o, z, pt)
                 return
             img = self.obj_sprite(o, layer, acc, z * o.scale)
+            if o.opts and o.opts.get("angle"):
+                img = pygame.transform.rotate(img, o.opts["angle"])
             cx, cy = pt(o.col * B + o.ox + B / 2, FLOOR - (o.row + 1) * B + o.oy + B / 2)
             s.blit(img, img.get_rect(center=(cx, cy)))
             if self.show_hitboxes and layer == "main" and o.kind != "block":
@@ -12697,9 +12810,12 @@ class Game:
         if jit and o.group in jit:                      # a shake trigger on its group
             sx += jit[o.group][0]
             sy += int(jit[o.group][1])
-        if (getattr(o, "scale", 1.0) != 1.0 and not getattr(self, "_stamping", False)
+        turn = (o.opts or {}).get("angle", 0) if o.opts else 0
+        if ((getattr(o, "scale", 1.0) != 1.0 or turn) and not getattr(self, "_stamping", False)
                 and o.kind not in ("grav", "speed") and o.kind not in DUAL_PORTALS):
-            img = self.obj_sprite(o, layer, acc, o.scale)          # grown / shrunk
+            img = self.obj_sprite(o, layer, acc, o.scale)          # grown / shrunk / turned
+            if turn:
+                img = pygame.transform.rotate(img, turn)
             s.blit(img, img.get_rect(center=(int(sx + B / 2), int(sy + B / 2))))
             if self.show_hitboxes and layer == "main" and o.kind != "block":
                 r = o.rect.move(-int(cam), int(self.camy))
