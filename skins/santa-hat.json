@@ -10,21 +10,21 @@
   "royal"
  ],
  "pixels": [
-  "..........WW....",
-  ".........WWWW...",
-  "......RRRRWW....",
-  ".....RRRRRR.....",
-  "....RRRRRRRR....",
-  "..WWWWWWWWWWWW..",
-  "..WWWWWWWWWWWW..",
-  "..OOOOOOOOOOOO..",
-  "..OPPPPPPPPPPO..",
-  "..OPPKKPPKKPPO..",
-  "..OPPKKPPKKPPO..",
-  "..OPPPPPPPPPPO..",
-  "..OPSSSSSSSSPO..",
-  "..OPPSSSSSSPPO..",
-  "..OPPPPPPPPPPO..",
-  "..OOOOOOOOOOOO.."
+  "................",
+  "................",
+  "................",
+  "...OOOOOOOOWW...",
+  "...ORRRRRRRWW...",
+  "...ORRRRRRRRO...",
+  "...OWWWWWWWWO...",
+  "...OPPPPPPPPO...",
+  "...OPKKPPKKPO...",
+  "...OPKKPPKKPO...",
+  "...OPPPPPPPPO...",
+  "...OPSSSSSSPO...",
+  "...OOOOOOOOOO...",
+  "................",
+  "................",
+  "................"
  ]
 }
