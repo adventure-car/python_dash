@@ -28,7 +28,9 @@ approve it. The server saves it here with `creator` set to the player's account 
   `O` outline, and fixed colours `W` white, `K` black, `R` red, `Y` yellow,
   `B` blue, `G` grey, `N` brown, `E` green.
 - `unlock`: `null` (free), a level name (beat it), or any unlock the built-in
-  skins use, like `COINS_MAIN:20` or `BEATN:10`.
+  skins use, like `COINS_MAIN:20` or `BEATN:10`.  `EVENT` makes it event-only: nothing
+  else unlocks it, only being a reward in an event (`events.json`, planned on the
+  server's review page).
 
 ## _skins.json (optional)
 
