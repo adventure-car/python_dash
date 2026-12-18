@@ -4067,8 +4067,10 @@ def find_skin(mode, sid):
 #    "colors": ["classic", "inferno"], "pixels": ["....OOOO....", ...16 rows of 16]}
 # Pixels: "." = empty, P / S = the colour option's primary / secondary colour,
 # O = outline (black ink), and fixed colours W white, K black, R red, Y yellow, B blue,
-# G grey, N brown, E green.  skins/_skins.json can hide a skin or change its unlock or
-# creator: {"snowman.json": {"hidden": true}}.
+# G grey, N brown, E green.  "unlocks": {"inferno": "BEATN:10", "classic": null} gives
+# single colours their own unlock (null = free); the rest use "unlock".
+# skins/_skins.json can hide a skin or change its unlock(s) or creator:
+# {"snowman.json": {"hidden": true}, "robot-cat.json": {"unlocks": {"royal": "EVENT"}}}.
 # --------------------------------------------------------------------------
 SKIN_GRID = 16
 SKIN_PIXELS = {"P": None, "S": None, "O": INK, "W": (255, 255, 255), "K": (12, 12, 18),
@@ -4103,9 +4105,15 @@ def clean_skin(j):
     cols = [c for c in (j.get("colors") or []) if c in SKIN_COLOR_CHOICES]
     cols = list(dict.fromkeys(cols)) or ["classic"]
     u = j.get("unlock")
+    # "unlocks": {colour: unlock} - colours listed here have their own requirement
+    # (null = free); the other colours use "unlock"
+    per = j.get("unlocks") if isinstance(j.get("unlocks"), dict) else {}
+    per = {pal: (v.strip() if isinstance(v, str) and v.strip() else None)
+           for pal, v in per.items() if pal in cols}
     return {"name": name, "mode": j["mode"], "pixels": rows, "colors": cols,
             "creator": " ".join(str(j.get("creator") or "").split())[:SKIN_CREATOR_MAX],
-            "unlock": u if isinstance(u, str) and u.strip() else None}
+            "unlock": u.strip() if isinstance(u, str) and u.strip() else None,
+            "unlocks": per}
 
 
 def custom_skin_entries(fn, sk):
@@ -4115,7 +4123,8 @@ def custom_skin_entries(fn, sk):
                                            "%s (%s)" % (sk["name"], palette_name(pal))),
                  type=tid, type_name=sk["name"], color=palette_name(pal),
                  a=PALETTES[pal][0], b=PALETTES[pal][1], style="custom",
-                 unlock=sk["unlock"], pixels=sk["pixels"], creator=sk["creator"])
+                 unlock=sk.get("unlocks", {}).get(pal, sk["unlock"]), pixels=sk["pixels"],
+                 creator=sk["creator"])
             for pal in sk["colors"]]
 
 
@@ -4158,8 +4167,11 @@ def read_skin_folder(folder):
         o = over.get(fn) if isinstance(over.get(fn), dict) else {}
         if o.get("hidden"):
             continue
-        j = dict(j, **{k: o[k] for k in ("unlock", "creator", "name") if k in o}) \
-            if isinstance(j, dict) else j
+        if isinstance(j, dict):
+            j = dict(j, **{k: o[k] for k in ("unlock", "creator", "name") if k in o})
+            if isinstance(o.get("unlocks"), dict):        # (per colour, on top of the file's)
+                j["unlocks"] = dict(j.get("unlocks") if isinstance(j.get("unlocks"), dict)
+                                    else {}, **o["unlocks"])
         sk = clean_skin(j)
         if sk:
             out[fn] = sk
@@ -12197,8 +12209,8 @@ class Game:
             str(self.account).lower().split())
         return ("Your skin - by %s" if mine else "by %s") % c
 
-    CREATE_SKIN_BTN = pygame.Rect(W - 340, 462, 150, 40)
-    RELOAD_SKIN_BTN = pygame.Rect(W - 180, 462, 160, 40)
+    CREATE_SKIN_BTN = pygame.Rect(W - 346, 12, 140, 36)
+    RELOAD_SKIN_BTN = pygame.Rect(W - 196, 12, 140, 36)
 
     def reload_skins(self):
         """Download the repo's skins again (new player-made skins show up straight away)."""

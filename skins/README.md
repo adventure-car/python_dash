@@ -31,6 +31,9 @@ approve it. The server saves it here with `creator` set to the player's account 
   skins use, like `COINS_MAIN:20` or `BEATN:10`.  `EVENT` makes it event-only: nothing
   else unlocks it, only being a reward in an event (`events.json`, planned on the
   server's review page).
+- `unlocks` (optional): a different unlock for single colours, by colour name.
+  Colours listed here use their own unlock (`null` = free); the others use `unlock`:
+  `"unlock": "BEATN:5", "unlocks": {"royal": "COINS_MAIN:30", "mono": "EVENT"}`
 
 ## _skins.json (optional)
 
@@ -39,6 +42,7 @@ Changes a skin without editing its file:
 ```json
 {
   "snowman.json": {"hidden": true},
-  "robot-cat.json": {"unlock": "Sky High", "creator": "Kai"}
+  "robot-cat.json": {"unlock": "Sky High", "creator": "Kai"},
+  "snowman.json": {"unlocks": {"royal": "BEATN:10", "mono": "EVENT"}}
 }
 ```
