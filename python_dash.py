@@ -4119,6 +4119,11 @@ def custom_skin_entries(fn, sk):
             for pal in sk["colors"]]
 
 
+def custom_skin_types():
+    """How many player-made skin types the game has (every mode)."""
+    return len({sk["type"] for m in MODE_ORDER for sk in SKINS[m] if sk["style"] == "custom"})
+
+
 def set_custom_skins(skins):
     """Put player-made skins ({file name: clean skin}) into SKINS, after the built-in ones
     (replacing any from before)."""
@@ -11236,6 +11241,16 @@ class Game:
             set_custom_skins(read_skin_folder(REPO_SKINS_DIR))
             if self.state == "skins":
                 self.set_skin_mode(self.skin_mode)
+            before = getattr(self, "skins_reloading", None)
+            if before is not None:            # (the player pressed RELOAD)
+                self.skins_reloading = None
+                n = custom_skin_types() - before
+                self.say("%d new skin%s!" % (n, "" if n == 1 else "s") if n > 0 else
+                         "Skins are up to date")
+        if self.repo_skins["status"] == "error" and getattr(self, "skins_reloading", None) \
+                is not None:
+            self.skins_reloading = None
+            self.say("Couldn't reach GitHub - showing the skins you have")
         if self.toast_t > 0:
             self.toast_t -= 1
         if self.state == "admin":             # notice files dropped into the folder
@@ -12179,7 +12194,19 @@ class Game:
             str(self.account).lower().split())
         return ("Your skin - by %s" if mine else "by %s") % c
 
-    CREATE_SKIN_BTN = pygame.Rect(20, 20, 150, 40)
+    CREATE_SKIN_BTN = pygame.Rect(W - 340, 462, 150, 40)
+    RELOAD_SKIN_BTN = pygame.Rect(W - 180, 462, 160, 40)
+
+    def reload_skins(self):
+        """Download the repo's skins again (new player-made skins show up straight away)."""
+        if self.repo_skins.get("status") == "loading":
+            self.say("Already checking for new skins...")
+            return
+        self.skins_reloading = custom_skin_types()
+        self.repo_skins = {"status": "loading"}
+        self.repo_skins_applied = False
+        run_bg(fetch_repo_skins, self.repo_skins)
+        self.say("Checking for new skins...")
 
     def skin_color_rect(self, i, n):
         """The colour options of the highlighted type, centred under the cards."""
@@ -12249,6 +12276,8 @@ class Game:
                 self.set_skin_mode(k - pygame.K_1)
             elif k == pygame.K_c:
                 self.open_designer()
+            elif k == pygame.K_r:
+                self.reload_skins()
         elif e.type == pygame.MOUSEWHEEL:
             self.set_skin_type(max(0, min(len(types) - 1, self.skin_type - e.y + e.x)))
         elif e.type == pygame.MOUSEMOTION:
@@ -12258,6 +12287,9 @@ class Game:
         elif e.type == pygame.MOUSEBUTTONDOWN and e.button == 1:
             if self.CREATE_SKIN_BTN.collidepoint(e.pos):
                 self.open_designer()
+                return
+            if self.RELOAD_SKIN_BTN.collidepoint(e.pos):
+                self.reload_skins()
                 return
             for i in range(len(MODE_ORDER)):
                 if self.skin_tab_rect(i).collidepoint(e.pos):
@@ -12969,6 +13001,13 @@ class Game:
         pygame.draw.rect(s, (120, 240, 150), b, 2, border_radius=8)
         bt = self.font.render("CREATE (C)", True, (255, 255, 255))
         s.blit(bt, bt.get_rect(center=b.center))
+        b = self.RELOAD_SKIN_BTN                                # fetch new player skins
+        hov = b.collidepoint((mx, my))
+        busy = self.repo_skins.get("status") == "loading"
+        pygame.draw.rect(s, (50, 80, 130) if hov else (34, 50, 90), b, border_radius=8)
+        pygame.draw.rect(s, (130, 180, 255), b, 2, border_radius=8)
+        bt = self.font.render("LOADING..." if busy else "RELOAD (R)", True, (255, 255, 255))
+        s.blit(bt, bt.get_rect(center=b.center))
         # the highlighted type's colours
         cols = types[self.skin_type][2]
         for i, sk in enumerate(cols):
@@ -13009,7 +13048,7 @@ class Game:
                            ((150, 230, 160) if self.skin_unlocked(sk) else (255, 150, 150)))
             s.blit(img, (W // 2 - 80, 368 + j * 44))
         h = self.small.render("LEFT/RIGHT: skin type   UP/DOWN: colour   ENTER / click: equip   "
-                              "TAB or 1-8: game mode   C: make a skin   ESC: back", True,
+                              "TAB or 1-8: game mode   C: create   R: reload   ESC: back", True,
                               (130, 140, 180))
         s.blit(h, (W // 2 - h.get_width() // 2, H - 26))
         self.present()
