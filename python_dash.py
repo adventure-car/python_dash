@@ -5313,7 +5313,7 @@ def fetch_hardest(out, fresh=False):
 # page).  An event runs from its start date to its end date (both included, the
 # player's own calendar).  Beating its levels while it runs earns its rewards - skins.
 #   {"events": [{"id": "holiday-2026", "name": "Holiday Event", "description": "...",
-#     "start": "2026-12-20", "end": "2027-01-04",
+#     "start": "2026-12-18", "end": "2027-01-05",
 #     "levels": ["ingame:Snowy Start", "online:candy-cane"],
 #     "rewards": [{"need": 1, "skin": "custom:santa-hat-axo.json"},
 #                 {"need": 0, "skin": "striped_red"}]}]}       (need 0 = all its levels)
