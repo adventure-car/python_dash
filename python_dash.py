@@ -234,7 +234,7 @@ def net_request(method, url, data=None, headers=None, timeout=15):
 # --------------------------------------------------------------------------
 # Constants
 # --------------------------------------------------------------------------
-GAME_VERSION = "0.9.9"      # shown on the home screen, the pause menu and the launcher
+GAME_VERSION = "1.0.0"      # shown on the home screen, the pause menu and the launcher
 MAX_COINS = 5               # coins one level can have (more are left out when it loads)
 W, H = 960, 540
 FPS = 60
@@ -479,7 +479,7 @@ BG_COLORS = [None] + DEFAULT_PALETTE             # (kept for older code paths)
 COLORABLE = {"block", "spike"} | set(RAMPS) | set(SIDE_SPIKES)  # kinds that take a colour
 THEMES = [("", "NORMAL"), ("underwater", "UNDERWATER"), ("ocean", "OCEAN"), ("city", "CITY"),
           ("crystal", "CRYSTAL"), ("backyard", "BACKYARD"), ("surface", "WATER SURFACE"),
-          ("vault", "GOLD VAULT")]
+          ("vault", "GOLD VAULT"), ("winter", "WINTER")]
 # The GOLD VAULT theme also turns a level's colours gold (when it is the whole level's
 # theme): background, floor and ceiling lines, and every object left on "auto" colour.
 VAULT_BG = (44, 30, 10)
@@ -5308,6 +5308,110 @@ def fetch_hardest(out, fresh=False):
         out["status"] = "error"
 
 
+# --------------------------------------------------------------------------
+# Events: events.json in the repo (AXO and AugmentedMagic plan them on the server's review
+# page).  An event runs from its start date to its end date (both included, the
+# player's own calendar).  Beating its levels while it runs earns its rewards - skins.
+#   {"events": [{"id": "holiday-2026", "name": "Holiday Event", "description": "...",
+#     "start": "2026-12-20", "end": "2027-01-04",
+#     "levels": ["ingame:Snowy Start", "online:candy-cane"],
+#     "rewards": [{"need": 1, "skin": "custom:santa-hat-axo.json"},
+#                 {"need": 0, "skin": "striped_red"}]}]}       (need 0 = all its levels)
+# "skin" is a skin type (every colour of it) or one colour's id.  A main level whose
+# _main_levels.json entry has "event": "<id>" stays hidden until its event starts.
+# --------------------------------------------------------------------------
+EVENTS_FILE = "events.json"
+EVENTS_CACHE = os.path.join(DATA_DIR, "events.json")
+EVENTS = []
+
+
+def event_today():
+    """Today's date (the player's computer), as "YYYY-MM-DD"."""
+    return time.strftime("%Y-%m-%d")
+
+
+def _event_date(v):
+    v = str(v or "").strip()
+    try:
+        time.strptime(v, "%Y-%m-%d")
+        return v
+    except ValueError:
+        return None
+
+
+def clean_events(data):
+    """The events in an events.json, made safe (bad ones are skipped)."""
+    out = []
+    evs = data.get("events") if isinstance(data, dict) else None
+    for ev in evs if isinstance(evs, list) else []:
+        if not isinstance(ev, dict):
+            continue
+        start, end = _event_date(ev.get("start")), _event_date(ev.get("end"))
+        levels = [str(r).strip() for r in (ev.get("levels") or [])
+                  if isinstance(r, str) and r.partition(":")[0] in ("ingame", "online")
+                  and r.partition(":")[2].strip()]
+        if not (start and end and start <= end and levels):
+            continue
+        rewards = []
+        for rw in ev.get("rewards") or []:
+            if not isinstance(rw, dict) or not str(rw.get("skin") or "").strip():
+                continue
+            try:
+                need = max(0, int(rw.get("need") or 0))
+            except (TypeError, ValueError):
+                continue
+            rewards.append({"need": min(need, len(levels)) or len(levels),
+                            "skin": str(rw["skin"]).strip()})
+        name = " ".join(str(ev.get("name") or "Event").split())[:40]
+        out.append({"id": slugify(str(ev.get("id") or name))[:40], "name": name,
+                    "description": str(ev.get("description") or "")[:200],
+                    "start": start, "end": end, "levels": levels[:20],
+                    "rewards": rewards[:10]})
+    return out
+
+
+def event_state(ev, day=None):
+    day = day or event_today()
+    return "upcoming" if day < ev["start"] else "ended" if day > ev["end"] else "active"
+
+
+def event_days(a, b):
+    """Days from date a to date b ("YYYY-MM-DD")."""
+    ta = time.mktime(time.strptime(a, "%Y-%m-%d"))
+    tb = time.mktime(time.strptime(b, "%Y-%m-%d"))
+    return int(round((tb - ta) / 86400))
+
+
+def set_events(data):
+    EVENTS[:] = clean_events(data)
+
+
+def load_cached_events():
+    try:
+        with open(EVENTS_CACHE) as f:
+            set_events(json.load(f))
+    except (OSError, ValueError):
+        pass
+
+
+def fetch_events(out):
+    """Download events.json from the repo (and keep a copy for offline play)."""
+    try:
+        url = "https://raw.githubusercontent.com/%s/%s/%s?t=%d" % (
+            REPO, REPO_BRANCH, EVENTS_FILE, int(time.time()))
+        raw = http_get(url)
+        data = json.loads(raw.decode("utf-8"))
+        clean_events(data)
+        os.makedirs(DATA_DIR, exist_ok=True)
+        with open(EVENTS_CACHE, "wb") as f:
+            f.write(raw)
+        out["data"] = data
+        out["status"] = "ok"
+    except Exception as e:
+        out["err"] = str(e)
+        out["status"] = "error"
+
+
 def parse_version(v):
     """A level's version "1.4" as (1, 4).  Levels without one are 1.0."""
     try:
@@ -8054,6 +8158,10 @@ class Game:
         self.repo_main_applied = False
         run_bg(fetch_repo_main_levels, self.repo_main)
         set_custom_skins(read_skin_folder(REPO_SKINS_DIR))   # player-made skins (saved copy)
+        load_cached_events()                                 # events (saved copy)...
+        self.events_dl = {"status": "loading"}               # ...and the newest ones
+        self.events_applied = False
+        run_bg(fetch_events, self.events_dl)
         self.repo_skins = {"status": "loading"}             # ...and the repo's newest ones
         self.repo_skins_applied = False
         run_bg(fetch_repo_skins, self.repo_skins)
@@ -8309,7 +8417,8 @@ class Game:
             ld.author = data.author
             ld.key = "main:" + fn
             ld.base_name = ld.name
-            try:                               # "coins_needed": locked until you have
+            ld.event = str(info.get("event") or "")       # an event's level (hidden until
+            try:                               # "coins_needed": locked until you have    it starts)
                 ld.need_coins = max(0, int(info.get("coins_needed") or 0))   # that many
             except (TypeError, ValueError):    # main-level coins (like Golden Vault)
                 ld.need_coins = 0
@@ -9048,6 +9157,8 @@ class Game:
         built = self.builtin_levels()
         main_files = self.load_main_levels()
         self.main_by_name = {getattr(d, "base_name", d.name): d for d in main_files}
+        upcoming = {ev["id"] for ev in EVENTS if event_state(ev) == "upcoming"}
+        main_files = [d for d in main_files if getattr(d, "event", "") not in upcoming]
         main = built + main_files                       # all main levels, by difficulty
         main.sort(key=lambda d: DIFF_ORDER.index(d.difficulty) if d.difficulty in DIFF_ORDER
                   else len(DIFF_ORDER))
@@ -9055,6 +9166,7 @@ class Game:
         by_name = {}
         for d in main + mine + theirs:
             by_name.setdefault(getattr(d, "base_name", d.name), d)
+        self.by_name, self.theirs_defs = by_name, theirs
         ranked, self.rank_entries = [], []
         for r in RANKED_LEVELS:
             if r.get("kind") == "online":         # a level from the repo's levels/ folder
@@ -10186,6 +10298,7 @@ class Game:
 
     def start_level(self, idx, from_online=False):
         self.play_from_online = from_online
+        self.play_from_events = False
         self.level_idx = idx
         self.practice = self.settings["default_practice"]
         self.playtest = False
@@ -10213,6 +10326,10 @@ class Game:
         self.stop_music()
         if self.playtest:
             self.state = "editor"
+        elif getattr(self, "play_from_events", False):   # back to EVENTS
+            self.play_from_events = False
+            self.state = "events"
+            self.reload_levels()
         elif self.play_from_online:           # back to the Online tab, where you were
             self.play_from_online = False
             self.online_typing = False
@@ -10494,6 +10611,8 @@ class Game:
             self.skins_event(e)
         elif st == "skindesign":
             self.designer_event(e)
+        elif st == "events":
+            self.events_event(e)
         elif st == "account":
             self.account_event(e)
         else:
@@ -10532,6 +10651,11 @@ class Game:
 
     def home_event(self, e):
         n = len(HOME_BUTTONS)
+        if (e.type == pygame.MOUSEBUTTONDOWN and e.button == 1
+                and self.event_banner()[0].collidepoint(e.pos)) or (
+                e.type == pygame.KEYDOWN and e.key == pygame.K_e):
+            self.open_events()
+            return
         if e.type == pygame.MOUSEBUTTONDOWN and e.button == 1:
             for key, r in self.account_buttons().items():
                 if r.collidepoint(e.pos):
@@ -11102,6 +11226,11 @@ class Game:
             self._mode_cache.clear()
             if self.state == "select" and self.tab != ONLINE_TAB:
                 self.go_select(self.sel)
+        if self.events_dl["status"] == "ok" and not self.events_applied:
+            self.events_applied = True        # events.json arrived
+            set_events(self.events_dl["data"])
+            if self.state == "events":
+                self.ev_sel = min(getattr(self, "ev_sel", 0), max(0, len(EVENTS) - 1))
         if self.repo_skins["status"] == "ok" and not self.repo_skins_applied:
             self.repo_skins_applied = True    # player-made skins from the repo arrived
             set_custom_skins(read_skin_folder(REPO_SKINS_DIR))
@@ -11171,12 +11300,18 @@ class Game:
                 self.record_best(100)
                 self.record_coins()
                 self.check_top1()
+                self.note_event_beat(self.levels[self.level_idx])
                 new = [(m, sk) for m in MODE_ORDER for sk in SKINS[m]
                        if (m, sk["id"]) in locked and self.skin_unlocked(sk)]
                 self.new_unlocks = new
                 if new:
-                    self.say("Unlocked: " + ", ".join("%s (%s)" % (sk["name"], m)
-                                                      for m, sk in new) + " - see SKINS")
+                    groups = {}                   # (one entry per skin type, not per colour)
+                    for m, sk in new:
+                        groups.setdefault((m, sk["type"]), []).append(sk)
+                    self.say("Unlocked: " + ", ".join(
+                        "%s (%s)" % (g[0]["name"], m) if len(g) == 1 else
+                        "%s (%s, %d colours)" % (g[0]["type_name"], m, len(g))
+                        for (m, _), g in groups.items()) + " - see SKINS")
 
     # ---- drawing: shared pieces -----------------------------------------------------
     def col(self, c):
@@ -11326,7 +11461,17 @@ class Game:
         wt = self.small.render(who, True, (190, 200, 235))
         last = max(r.right for r in self.account_buttons().values())
         s.blit(wt, (last + 12, 16))
-        hint = self.small.render("UP/DOWN + ENTER, or click      F11: fullscreen", True,
+        r, lines, colr = self.event_banner()                 # EVENTS
+        hov = r.collidepoint((mx, my))
+        pulse = 2 + (self.menu_t // 20) % 2 if lines[0].startswith("EVENT ON") else 2
+        pygame.draw.rect(s, (34, 40, 80) if hov else (16, 19, 42), r, border_radius=12)
+        pygame.draw.rect(s, colr, r, pulse + (1 if hov else 0), border_radius=12)
+        for j, ln in enumerate(lines):
+            f = self.font if j == 0 else self.small
+            lt = f.render(ln if f.size(ln)[0] < r.w - 10 else ln[:18] + "...", True,
+                          colr if j == 0 else (220, 225, 245))
+            s.blit(lt, (r.centerx - lt.get_width() // 2, r.y + 6 + j * 19))
+        hint = self.small.render("UP/DOWN + ENTER, or click   E: events   F11: fullscreen", True,
                                  (110, 120, 170))
         s.blit(hint, (W // 2 - hint.get_width() // 2, H - 26))
         ver = self.small.render("v" + GAME_VERSION, True, (110, 120, 170))
@@ -11550,6 +11695,9 @@ class Game:
         if st == "skindesign":
             self.draw_designer()
             return
+        if st == "events":
+            self.draw_events()
+            return
         if st == "account":
             self.draw_account()
             return
@@ -11764,6 +11912,12 @@ class Game:
 
     def skin_unlocked(self, sk):
         u = sk["unlock"]
+        got = self.save.get("__unlocks__")
+        if isinstance(got, dict) and (got.get("reward:" + sk["id"])
+                                      or got.get("reward:" + sk["type"])):
+            return True                       # an event reward
+        if isinstance(u, str) and u.split(":")[0] == "EVENT":
+            return False                      # only from an event
         if u == "TOP1":
             return self.crown_earned()
         need = coin_unlock(u)
@@ -11962,6 +12116,15 @@ class Game:
     def unlock_hint(self, sk):
         """How to unlock a skin, e.g. "Beat Sky High to unlock it"."""
         u = sk["unlock"]
+        for ev in EVENTS:                     # a reward in an event that isn't over
+            for rw in ev["rewards"]:
+                if rw["skin"] in (sk["id"], sk["type"]) and event_state(ev) != "ended":
+                    return "Event reward: beat %s in the %s (see EVENTS)" % (
+                        "all %d levels" % rw["need"] if rw["need"] == len(ev["levels"])
+                        else "%d level%s" % (rw["need"], "" if rw["need"] == 1 else "s"),
+                        ev["name"])
+        if isinstance(u, str) and u.split(":")[0] == "EVENT":
+            return "An event reward - it comes back in a future event"
         if u == "TOP1":
             return "Beat the Top 1 demon (now: %s) to unlock it" % (
                 TOP_DEMONS[0] if TOP_DEMONS else "none")
@@ -12110,6 +12273,268 @@ class Game:
                     self.skin_color = i
                     self.equip_skin()
                     return
+
+    # ---- EVENTS: limited-time levels with skin rewards ------------------------------------
+    def event_level(self, ref):
+        """The level an event names ("ingame:<name>" / "online:<file or name>"), or None
+        (an online level that isn't downloaded yet)."""
+        if not hasattr(self, "by_name"):
+            self.reload_levels()
+        kind, _, name = ref.partition(":")
+        name = name.strip()
+        if kind == "online":
+            found = self.find_online(name)
+            return next((t for t in self.theirs_defs if found and t.path
+                         and os.path.basename(t.path) == found["file"]), None)
+        d = self.by_name.get(name)
+        if d is None:
+            d = next((v for k, v in self.by_name.items() if k.lower() == name.lower()), None)
+        return d
+
+    def event_ref_matches(self, ref, d):
+        kind, _, name = ref.partition(":")
+        name = name.strip().lower()
+        if kind == "online":
+            if not d.key.startswith("other:") or not d.path:
+                return False
+            found = self.find_online(name)
+            return (bool(found) and os.path.basename(d.path) == found["file"]) \
+                or d.name.lower() == name
+        return getattr(d, "base_name", d.name).lower() == name and not d.key.startswith(
+            ("custom:", "other:"))
+
+    def event_beaten(self, ev, ref):
+        u = self.save.get("__unlocks__")
+        return isinstance(u, dict) and bool(u.get("event:%s:%s" % (ev["id"], ref)))
+
+    def event_count(self, ev):
+        return sum(1 for r in ev["levels"] if self.event_beaten(ev, r))
+
+    def event_reward_skin(self, ref):
+        """(mode, skin) for a reward's skin id or skin type, or None."""
+        for m in MODE_ORDER:
+            for sk in SKINS[m]:
+                if ref in (sk["id"], sk["type"]):
+                    return m, sk
+        return None
+
+    def note_event_beat(self, d):
+        """You beat a level (a run that counts): if a running event has it, mark it and
+        hand out the rewards you've now earned."""
+        if self.practice or self.playtest or self.assisted:
+            return
+        got = []
+        u = self.save.get("__unlocks__")
+        u = dict(u) if isinstance(u, dict) else {}
+        for ev in EVENTS:
+            if event_state(ev) != "active":
+                continue
+            for ref in ev["levels"]:
+                if self.event_ref_matches(ref, d):
+                    u["event:%s:%s" % (ev["id"], ref)] = True
+            n = sum(1 for r in ev["levels"] if u.get("event:%s:%s" % (ev["id"], r)))
+            for rw in ev["rewards"]:
+                if n >= rw["need"] and not u.get("reward:" + rw["skin"]):
+                    u["reward:" + rw["skin"]] = True
+                    got.append(rw["skin"])
+        if u != self.save.get("__unlocks__"):
+            self.save["__unlocks__"] = u
+            write_save(self.save)
+        return got
+
+    def sorted_events(self):
+        order = {"active": 0, "upcoming": 1, "ended": 2}
+        return sorted(EVENTS, key=lambda ev: (order[event_state(ev)],
+                                              ev["start"] if event_state(ev) != "ended"
+                                              else "~" + str(99999999 - int(
+                                                  ev["end"].replace("-", "")))))
+
+    def open_events(self):
+        self.state = "events"
+        self.ev_sel = 0
+        self.reload_levels()
+        if any(r.startswith("online:") for ev in EVENTS for r in ev["levels"]):
+            self.fetch_online()
+
+    def ev_tab_rect(self, i, n):
+        w = min(200, (W - 40) // max(1, n) - 8)
+        return pygame.Rect(W // 2 - (n * (w + 8) - 8) // 2 + i * (w + 8), 92, w, 30)
+
+    def ev_level_rect(self, i):
+        return pygame.Rect(30, 262 + i * 42, 440, 38)
+
+    def ev_reward_rect(self, i):
+        return pygame.Rect(492, 262 + i * 56, 440, 50)
+
+    def play_event_level(self, ev, ref):
+        if event_state(ev) == "upcoming":
+            self.say("This level unlocks when the event starts")
+            return
+        d = self.event_level(ref)
+        if d is None:
+            self.say("Get %s from the Online tab first" % ref.partition(":")[2])
+            return
+        need = getattr(d, "need_coins", 0)
+        if need and self.coin_count("main") < need:
+            self.say("%s is locked - collect %d coins in main levels" % (d.name, need))
+            return
+        self.go_select(0, 3)                          # (All Levels: every level is there)
+        i = next((k for k, t in enumerate(self.levels) if t.key == d.key), None)
+        if i is None:
+            self.say("Couldn't find %s" % d.name)
+            self.state = "events"
+            return
+        self.start_level(i)
+        self.play_from_events = True
+
+    def events_event(self, e):
+        evs = self.sorted_events()
+        ev = evs[min(self.ev_sel, len(evs) - 1)] if evs else None
+        if e.type == pygame.KEYDOWN:
+            if e.key == pygame.K_ESCAPE:
+                self.go_home()
+                self.sel = 0
+            elif e.key in (pygame.K_LEFT, pygame.K_a, pygame.K_TAB) and evs:
+                self.ev_sel = (self.ev_sel - 1) % len(evs)
+            elif e.key in (pygame.K_RIGHT, pygame.K_d) and evs:
+                self.ev_sel = (self.ev_sel + 1) % len(evs)
+            elif ev and pygame.K_1 <= e.key <= pygame.K_9:
+                k = e.key - pygame.K_1
+                if k < len(ev["levels"]):
+                    self.play_event_level(ev, ev["levels"][k])
+        elif e.type == pygame.MOUSEBUTTONDOWN and e.button == 1 and ev:
+            for i in range(len(evs)):
+                if len(evs) > 1 and self.ev_tab_rect(i, len(evs)).collidepoint(e.pos):
+                    self.ev_sel = i
+                    return
+            for i, ref in enumerate(ev["levels"][:6]):
+                if self.ev_level_rect(i).collidepoint(e.pos):
+                    self.play_event_level(ev, ref)
+                    return
+
+    def draw_events(self):
+        s = self.screen
+        self.draw_menu_bg()
+        t = self.big.render("EVENTS", True, (255, 255, 255))
+        s.blit(t, (W // 2 - t.get_width() // 2, 12))
+        evs = self.sorted_events()
+        mx, my = pygame.mouse.get_pos()
+        if not evs:
+            m = self.mid.render("No events right now - check back soon!", True,
+                                (200, 205, 235))
+            s.blit(m, (W // 2 - m.get_width() // 2, 240))
+        else:
+            self.ev_sel = min(self.ev_sel, len(evs) - 1)
+            if len(evs) > 1:
+                for i, e2 in enumerate(evs):
+                    r = self.ev_tab_rect(i, len(evs))
+                    on = i == self.ev_sel
+                    pygame.draw.rect(s, (40, 46, 90) if on else (16, 19, 42), r,
+                                     border_radius=8)
+                    pygame.draw.rect(s, (255, 230, 90) if on else (60, 68, 120), r,
+                                     3 if on else 2, border_radius=8)
+                    nf = self.small if self.small.size(e2["name"])[0] < r.w - 8 else self.tiny
+                    nt = nf.render(e2["name"], True, (255, 255, 255))
+                    s.blit(nt, nt.get_rect(center=r.center))
+            ev = evs[self.ev_sel]
+            st, today = event_state(ev), event_today()
+            nice = lambda d: time.strftime("%b %d", time.strptime(d, "%Y-%m-%d")).replace(
+                " 0", " ")
+            if st == "active":
+                left = event_days(today, ev["end"])
+                when = "ON NOW - %s (%s)" % ("last day!" if left == 0 else "ends in %d day%s"
+                                            % (left, "" if left == 1 else "s"), nice(ev["end"]))
+                col = (120, 240, 150)
+            elif st == "upcoming":
+                n = event_days(today, ev["start"])
+                when = "Starts in %d day%s (%s - %s)" % (n, "" if n == 1 else "s",
+                                                         nice(ev["start"]), nice(ev["end"]))
+                col = (255, 220, 110)
+            else:
+                when = "Ended %s - its levels stay, but rewards are over" % nice(ev["end"])
+                col = (160, 165, 200)
+            nt = self.mid.render(ev["name"], True, (255, 255, 255))
+            s.blit(nt, (30, 136))
+            s.blit(self.font.render(when, True, col), (32, 176))
+            if ev["description"]:
+                s.blit(self.small.render(ev["description"][:110], True, (170, 178, 220)),
+                       (32, 204))
+            n = self.event_count(ev)
+            s.blit(self.font.render("Levels  (%d of %d beaten during the event)" % (
+                n, len(ev["levels"])), True, (220, 225, 245)), (30, 234))
+            for i, ref in enumerate(ev["levels"][:6]):
+                r = self.ev_level_rect(i)
+                d = self.event_level(ref)
+                done = self.event_beaten(ev, ref)
+                hov = r.collidepoint((mx, my))
+                pygame.draw.rect(s, (34, 40, 80) if hov else (16, 19, 42), r, border_radius=8)
+                pygame.draw.rect(s, (120, 240, 150) if done else (60, 68, 120), r, 2,
+                                 border_radius=8)
+                if st == "upcoming":
+                    label, diff = "???", ""
+                else:
+                    label = d.name if d else ref.partition(":")[2] + "  (download it)"
+                    diff = getattr(d, "difficulty", "") if d else ""
+                s.blit(self.font.render("%d. %s" % (i + 1, label), True, (255, 255, 255)),
+                       (r.x + 12, r.y + 10))
+                tag = "BEATEN" if done else diff
+                if tag:
+                    tc = (120, 240, 150) if done else DIFF_COLOR.get(diff, (200, 200, 220))
+                    tt = self.small.render(tag, True, tc)
+                    s.blit(tt, (r.right - tt.get_width() - 12, r.y + 11))
+            s.blit(self.font.render("Rewards", True, (220, 225, 245)), (492, 234))
+            dummy = Player()
+            dummy.anim, dummy.on_ground = self.menu_t, True
+            for i, rw in enumerate(ev["rewards"][:5]):
+                r = self.ev_reward_rect(i)
+                found = self.event_reward_skin(rw["skin"])
+                u = self.save.get("__unlocks__")
+                earned = isinstance(u, dict) and bool(u.get("reward:" + rw["skin"]))
+                pygame.draw.rect(s, (16, 19, 42), r, border_radius=8)
+                pygame.draw.rect(s, (255, 220, 90) if earned else (60, 68, 120), r, 2,
+                                 border_radius=8)
+                if found:
+                    m, sk = found
+                    dummy.mode = m
+                    spr = pygame.transform.smoothscale(make_sprite(dummy, sk), (44, 44))
+                    s.blit(spr, (r.x + 6, r.y + 3))
+                    title = "%s  (%s)" % (sk["type_name"] if sk["type"] == rw["skin"]
+                                          else sk["name"], m)
+                    credit = self.skin_credit(sk)
+                else:
+                    title, credit = rw["skin"] + "  (coming soon)", ""
+                s.blit(self.font.render(title, True, (255, 255, 255)), (r.x + 58, r.y + 6))
+                need = ("Beat all %d levels" % rw["need"] if rw["need"] == len(ev["levels"])
+                        else "Beat %d level%s" % (rw["need"], "" if rw["need"] == 1 else "s"))
+                status = ("EARNED" if earned else "%d / %d" % (min(n, rw["need"]), rw["need"])
+                          if st != "ended" else "missed")
+                s.blit(self.small.render(need + ("   " + credit if credit else ""), True,
+                                         (170, 178, 220)), (r.x + 58, r.y + 28))
+                stt = self.small.render(status, True, (255, 220, 90) if earned else
+                                        (200, 205, 235))
+                s.blit(stt, (r.right - stt.get_width() - 10, r.y + 6))
+        h = self.small.render("click a level (or 1-%d) to play it   LEFT/RIGHT: other events   "
+                              "ESC: back" % max(1, min(6, len(evs[self.ev_sel]["levels"])
+                                                    if evs else 1)), True, (130, 140, 180))
+        s.blit(h, (W // 2 - h.get_width() // 2, H - 26))
+        self.present()
+
+    def event_banner(self):
+        """The home screen's EVENTS button: (rect, text, colour)."""
+        evs = self.sorted_events()
+        r = pygame.Rect(W - 200, 196, 180, 62)
+        if not evs:
+            return r, ["EVENTS", "none right now"], (120, 130, 190)
+        ev, st = evs[0], event_state(evs[0])
+        if st == "active":
+            left = event_days(event_today(), ev["end"])
+            return r, ["EVENT ON NOW!", ev["name"], "last day!" if left == 0 else
+                       "%d day%s left" % (left, "" if left == 1 else "s")], (120, 240, 150)
+        if st == "upcoming":
+            n = event_days(event_today(), ev["start"])
+            return r, ["EVENT SOON", ev["name"], "in %d day%s" % (n, "" if n == 1 else "s")], \
+                (255, 220, 110)
+        return r, ["EVENTS", "see past events"], (120, 130, 190)
 
     # ---- SKIN DESIGNER: draw a 16 x 16 skin, save drafts, send it for review -------------
     DES_CELL, DES_X, DES_Y = 24, 20, 96
@@ -13028,6 +13453,8 @@ class Game:
             self.draw_surface(cam, water_y)
         elif theme == "vault":
             self.draw_vault(cam)
+        elif theme == "winter":
+            self.draw_winter(cam)
         else:                                    # NORMAL: a parallax grid
             s = self.screen
             grid = tuple(min(255, v + 14) for v in bg)
@@ -13039,6 +13466,71 @@ class Game:
             for i in range(-1, H // 80 + 2):
                 y = int(i * 80 + yoff)
                 pygame.draw.line(s, grid, (0, y), (W, y), 1)
+
+    # ---- winter theme: a snowy night with pine trees and lights ---------------------------
+    def make_winter(self):
+        sky = pygame.Surface((W, FLOOR))
+        for y in range(FLOOR):
+            u = y / FLOOR
+            pygame.draw.line(sky, (int(14 + 40 * u), int(22 + 50 * u), int(58 + 70 * u)),
+                             (0, y), (W, y))
+        rnd = random.Random(12)
+        for _ in range(70):                                         # stars
+            x, y = rnd.randrange(W), rnd.randrange(FLOOR // 2)
+            sky.set_at((x, y), (230, 235, 255))
+        pygame.draw.circle(sky, (250, 250, 230), (790, 90), 38)     # moon
+        u = 80 / FLOOR
+        pygame.draw.circle(sky, (int(14 + 40 * u), int(22 + 50 * u), int(58 + 70 * u)),
+                           (806, 80), 34)
+        layers = []
+        for k, (col, base, amp, trees) in enumerate((((70, 90, 140), 150, 40, (40, 70, 90)),
+                                                     ((120, 145, 190), 95, 30, (30, 60, 70)))):
+            surf = pygame.Surface((1600, FLOOR), pygame.SRCALPHA)
+            pts = [(0, FLOOR)]
+            for x in range(0, 1601, 20):
+                pts.append((x, FLOOR - base - amp * math.sin(x * 2 * math.pi / 800 + k * 2)
+                            - amp * 0.4 * math.sin(x * 2 * math.pi / 400 + k)))
+            pts.append((1600, FLOOR))
+            pygame.draw.polygon(surf, col, pts)
+            x = 30 + k * 60
+            while x < 1580:                                         # pine trees
+                hy = FLOOR - base - amp * math.sin(x * 2 * math.pi / 800 + k * 2) \
+                    - amp * 0.4 * math.sin(x * 2 * math.pi / 400 + k)
+                h = rnd.randint(50, 90) * (1 if k else 0.7)
+                for j in range(3):
+                    w = h * (0.45 - j * 0.11)
+                    top = hy - h + j * h * 0.22
+                    pygame.draw.polygon(surf, trees, [(x, top), (x - w, top + h * 0.5),
+                                                      (x + w, top + h * 0.5)])
+                    pygame.draw.polygon(surf, (235, 240, 255), [(x, top), (x - w * 0.35,
+                                        top + h * 0.17), (x + w * 0.35, top + h * 0.17)])
+                if k and rnd.random() < 0.6:                       # string lights
+                    for j in range(5):
+                        lc = ((255, 90, 90), (255, 220, 80), (90, 220, 120),
+                              (90, 170, 255))[(j + int(x)) % 4]
+                        pygame.draw.circle(surf, lc, (int(x - h * 0.25 + j * h * 0.12),
+                                                      int(hy - h * 0.35 + (j % 2) * 4)), 2)
+                x += rnd.randint(70, 170)
+            layers.append(surf)
+        return sky, layers
+
+    def draw_winter(self, cam):
+        s = self.screen
+        if getattr(self, "winter_bits", None) is None:
+            self.winter_bits = self.make_winter()
+        sky, layers = self.winter_bits
+        s.blit(sky, (0, 0))
+        for k, layer in enumerate(layers):
+            off = int(cam * (0.12 + 0.18 * k)) % 1600
+            s.blit(layer, (-off, 0))
+            if off > 1600 - W:
+                s.blit(layer, (1600 - off, 0))
+        t = self.menu_t
+        for i in range(60):                                         # falling snow
+            sp = 0.6 + (i % 4) * 0.35
+            x = (i * 97 + math.sin((t + i * 30) * 0.03) * 14 - cam * 0.2 * sp) % W
+            y = (i * 61 + t * sp) % FLOOR
+            pygame.draw.circle(s, (240, 245, 255), (int(x), int(y)), 1 + i % 3)
 
     # ---- water surface theme ---------------------------------------------------------------
     def draw_surface(self, cam, wy):

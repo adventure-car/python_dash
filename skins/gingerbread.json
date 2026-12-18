@@ -1,0 +1,28 @@
+{
+ "name": "Gingerbread",
+ "mode": "robot",
+ "creator": "",
+ "unlock": "EVENT",
+ "colors": [
+  "inferno",
+  "classic"
+ ],
+ "pixels": [
+  "....OOOOOOOO....",
+  "...ONNNNNNNNO...",
+  "..ONNWNNNNWNNO..",
+  "..ONNKNNNNKNNO..",
+  "..ONNNNNNNNNNO..",
+  "..ONNWNNNNWNNO..",
+  "..ONNNWWWWNNNO..",
+  "...ONNNNNNNNO...",
+  ".OOONNNNNNNNOOO.",
+  "ONNNNNNRRNNNNNNO",
+  "OWWNNNNNNNNNNWWO",
+  ".OOONNNRRNNNOOO.",
+  "...ONNNNNNNNO...",
+  "...ONNNPPNNNO...",
+  "...ONNNNNNNNO...",
+  "...OOOOOOOOOO..."
+ ]
+}

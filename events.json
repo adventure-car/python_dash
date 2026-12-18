@@ -1,0 +1,21 @@
+{
+ "_comment": "Events, planned on the server's review page. Each runs from its start to its end date (both included). See the game's EVENTS screen.",
+ "events": [
+  {
+   "id": "holiday-2026",
+   "name": "Holiday Event",
+   "description": "Two snowy new levels - beat them before the event ends to earn holiday skins!",
+   "start": "2026-12-20",
+   "end": "2027-01-04",
+   "levels": [
+    "ingame:Snowy Start",
+    "ingame:Candy Cane Lane"
+   ],
+   "rewards": [
+    {"need": 1, "skin": "custom:santa-hat.json"},
+    {"need": 0, "skin": "custom:snowflake.json"},
+    {"need": 0, "skin": "custom:gingerbread.json"}
+   ]
+  }
+ ]
+}
