@@ -43,6 +43,10 @@ Add `"event": "<event id>"` to a level in `_main_levels.json` and it stays hidde
 until that event (in `events.json`) starts. After that it's a normal main level;
 beating it while the event runs counts toward the event's rewards.
 
+If the event is set to "Levels only open during the event" (`"only_during": true` in
+`events.json`, a tick box on the review page), its main and online levels are hidden
+again once it ends - they can only be played while it's on.
+
 ```json
 {
   "snowy-start.json": {"name": "Snowy Start", "difficulty": "EASY", "event": "holiday-2026"}

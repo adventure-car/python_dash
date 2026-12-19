@@ -5333,9 +5333,14 @@ def fetch_hardest(out, fresh=False):
 #     "start": "2026-12-18", "end": "2027-01-05",
 #     "levels": ["ingame:Snowy Start", "online:candy-cane"],
 #     "rewards": [{"need": 1, "skin": "custom:santa-hat-axo.json"},
-#                 {"need": 0, "skin": "striped_red"}]}]}       (need 0 = all its levels)
-# "skin" is a skin type (every colour of it) or one colour's id.  A main level whose
+#                 {"need": 0, "skin": "striped_red"},          (need 0 = all its levels)
+#                 {"levels": ["ingame:Snowy Start"], "skin": "custom:snowflake.json"}],
+#     "only_during": true}]}
+# "skin" is a skin type (every colour of it) or one colour's id.  A reward with "levels"
+# needs those exact levels beaten (instead of any "need" of them).  A main level whose
 # _main_levels.json entry has "event": "<id>" stays hidden until its event starts.
+# "only_during": the event's levels (main and online - built-in ones can't be hidden)
+# can only be played while it's on: hidden before and after.
 # --------------------------------------------------------------------------
 EVENTS_FILE = "events.json"
 EVENTS_CACHE = os.path.join(DATA_DIR, "events.json")
@@ -5373,23 +5378,71 @@ def clean_events(data):
         for rw in ev.get("rewards") or []:
             if not isinstance(rw, dict) or not str(rw.get("skin") or "").strip():
                 continue
+            # "levels": beat these exact levels (they must be in the event's list)
+            # instead of any "need" of them
+            only = [str(r).strip() for r in (rw.get("levels") or [])
+                    if isinstance(r, str) and str(r).strip() in levels]
             try:
                 need = max(0, int(rw.get("need") or 0))
             except (TypeError, ValueError):
                 continue
-            rewards.append({"need": min(need, len(levels)) or len(levels),
-                            "skin": str(rw["skin"]).strip()})
+            rw_out = {"need": len(only) if only else (min(need, len(levels)) or len(levels)),
+                      "skin": str(rw["skin"]).strip()}
+            if only:
+                rw_out["levels"] = list(dict.fromkeys(only))
+                rw_out["need"] = len(rw_out["levels"])
+            rewards.append(rw_out)
         name = " ".join(str(ev.get("name") or "Event").split())[:40]
         out.append({"id": slugify(str(ev.get("id") or name))[:40], "name": name,
                     "description": str(ev.get("description") or "")[:200],
                     "start": start, "end": end, "levels": levels[:20],
-                    "rewards": rewards[:10]})
+                    "rewards": rewards[:10],
+                    # true: its levels can only be played while the event is on
+                    "only_during": bool(ev.get("only_during"))})
     return out
 
 
 def event_state(ev, day=None):
     day = day or event_today()
     return "upcoming" if day < ev["start"] else "ended" if day > ev["end"] else "active"
+
+
+def reward_text(ev, rw):
+    """What a reward asks for: "Beat Snowy Start", "Beat all 3 levels", "Beat 2 levels"."""
+    if rw.get("levels"):
+        return "Beat " + " + ".join(r.partition(":")[2] for r in rw["levels"])
+    if rw["need"] == len(ev["levels"]) and rw["need"] > 1:
+        return "Beat all %d levels" % rw["need"]
+    return "Beat %d level%s" % (rw["need"], "" if rw["need"] == 1 else "s")
+
+
+def reward_earned(ev, rw, beaten):
+    """beaten(ref) -> was that event level beaten during the event?"""
+    if rw.get("levels"):
+        return all(beaten(r) for r in rw["levels"])
+    return sum(1 for r in ev["levels"] if beaten(r)) >= rw["need"]
+
+
+def reward_count(ev, rw, beaten):
+    """(done, needed) for a reward's progress."""
+    refs = rw.get("levels") or ev["levels"]
+    return min(rw["need"], sum(1 for r in refs if beaten(r))), rw["need"]
+
+
+def closed_event_levels(day=None):
+    """("ingame" names, "online" names) of levels in events that only open during the
+    event and aren't on right now (unless another event that's on has them too)."""
+    shut, open_ = set(), set()
+    for ev in EVENTS:
+        on = event_state(ev, day) == "active"
+        for ref in ev["levels"]:
+            key = (ref.partition(":")[0], ref.partition(":")[2].strip().lower())
+            if on:
+                open_.add(key)
+            elif ev.get("only_during"):
+                shut.add(key)
+    shut -= open_
+    return ({n for k, n in shut if k == "ingame"}, {n for k, n in shut if k == "online"})
 
 
 def event_days(a, b):
@@ -9176,7 +9229,12 @@ class Game:
         main_files = self.load_main_levels()
         self.main_by_name = {getattr(d, "base_name", d.name): d for d in main_files}
         upcoming = {ev["id"] for ev in EVENTS if event_state(ev) == "upcoming"}
-        main_files = [d for d in main_files if getattr(d, "event", "") not in upcoming]
+        shut = {ev["id"] for ev in EVENTS if ev.get("only_during")
+                and event_state(ev) != "active"}
+        shut_names, shut_online = closed_event_levels()
+        main_files = [d for d in main_files if getattr(d, "event", "") not in upcoming | shut
+                      and getattr(d, "base_name", d.name).lower() not in shut_names]
+        theirs = [d for d in theirs if not self.online_closed(d.path, d.name, shut_online)]
         main = built + main_files                       # all main levels, by difficulty
         main.sort(key=lambda d: DIFF_ORDER.index(d.difficulty) if d.difficulty in DIFF_ORDER
                   else len(DIFF_ORDER))
@@ -9198,6 +9256,14 @@ class Game:
                 ranked.append(d)
                 self.rank_entries.append(r)
         self.tab_lists = [main, mine, theirs, main + mine + theirs, ranked, []]  # [] = Online
+
+    @staticmethod
+    def online_closed(path, name, shut_online):
+        """Is this online level (file path / name) one an event has closed?"""
+        stem = os.path.basename(path or "").lower()
+        stem = stem[:-5] if stem.endswith(".json") else stem
+        return bool(shut_online) and (stem in shut_online or (name or "").lower()
+                                      in shut_online)
 
     def level_item(self, d):
         if d.key.startswith("main:"):        # main levels can't be deleted from the list
@@ -9335,7 +9401,9 @@ class Game:
                    "idle": ("Loading levels from GitHub...", "")}[st]
             return [{"type": "online_msg", "name": msg[0], "sub": msg[1], "tag": "",
                      "col": (150, 160, 200), "modes": [], "best": None}]
-        levels = list(self.online["levels"])
+        shut_online = closed_event_levels()[1]
+        levels = [lv for lv in self.online["levels"]          # (event-only levels: not now)
+                  if not self.online_closed(lv["file"], lv["name"], shut_online)]
         sec = self.online_sec
         sort = self.online_sort
         if self.online_diffs:                  # the checklist: only the ratings ticked
@@ -12149,10 +12217,8 @@ class Game:
         for ev in EVENTS:                     # a reward in an event that isn't over
             for rw in ev["rewards"]:
                 if rw["skin"] in (sk["id"], sk["type"]) and event_state(ev) != "ended":
-                    return "Event reward: beat %s in the %s (see EVENTS)" % (
-                        "all %d levels" % rw["need"] if rw["need"] == len(ev["levels"])
-                        else "%d level%s" % (rw["need"], "" if rw["need"] == 1 else "s"),
-                        ev["name"])
+                    return "Event reward: %s in the %s (see EVENTS)" % (
+                        reward_text(ev, rw)[0].lower() + reward_text(ev, rw)[1:], ev["name"])
         if isinstance(u, str) and u.split(":")[0] == "EVENT":
             return "An event reward - it comes back in a future event"
         if u == "TOP1":
@@ -12391,9 +12457,9 @@ class Game:
             for ref in ev["levels"]:
                 if self.event_ref_matches(ref, d):
                     u["event:%s:%s" % (ev["id"], ref)] = True
-            n = sum(1 for r in ev["levels"] if u.get("event:%s:%s" % (ev["id"], r)))
+            beaten = lambda r, ev=ev: bool(u.get("event:%s:%s" % (ev["id"], r)))
             for rw in ev["rewards"]:
-                if n >= rw["need"] and not u.get("reward:" + rw["skin"]):
+                if reward_earned(ev, rw, beaten) and not u.get("reward:" + rw["skin"]):
                     u["reward:" + rw["skin"]] = True
                     got.append(rw["skin"])
         if u != self.save.get("__unlocks__"):
@@ -12428,6 +12494,9 @@ class Game:
     def play_event_level(self, ev, ref):
         if event_state(ev) == "upcoming":
             self.say("This level unlocks when the event starts")
+            return
+        if event_state(ev) == "ended" and ev.get("only_during"):
+            self.say("This level closed when the event ended")
             return
         d = self.event_level(ref)
         if d is None:
@@ -12510,14 +12579,17 @@ class Game:
                                                          nice(ev["start"]), nice(ev["end"]))
                 col = (255, 220, 110)
             else:
-                when = "Ended %s - its levels stay, but rewards are over" % nice(ev["end"])
+                when = ("Ended %s - its levels and rewards are over" if ev.get("only_during")
+                        else "Ended %s - its levels stay, but rewards are over") % nice(ev["end"])
                 col = (160, 165, 200)
             nt = self.mid.render(ev["name"], True, (255, 255, 255))
             s.blit(nt, (30, 136))
             s.blit(self.font.render(when, True, col), (32, 176))
-            if ev["description"]:
-                s.blit(self.small.render(ev["description"][:110], True, (170, 178, 220)),
-                       (32, 204))
+            about = ev["description"][:110]
+            if ev.get("only_during") and st != "ended":
+                about = (about + "   " if about else "") + "(levels only open during the event)"
+            if about:
+                s.blit(self.small.render(about[:140], True, (170, 178, 220)), (32, 204))
             n = self.event_count(ev)
             s.blit(self.font.render("Levels  (%d of %d beaten during the event)" % (
                 n, len(ev["levels"])), True, (220, 225, 245)), (30, 234))
@@ -12531,6 +12603,8 @@ class Game:
                                  border_radius=8)
                 if st == "upcoming":
                     label, diff = "???", ""
+                elif st == "ended" and ev.get("only_during"):
+                    label, diff = (d.name if d else ref.partition(":")[2]) + "  (closed)", ""
                 else:
                     label = d.name if d else ref.partition(":")[2] + "  (download it)"
                     diff = getattr(d, "difficulty", "") if d else ""
@@ -12563,9 +12637,9 @@ class Game:
                 else:
                     title, credit = rw["skin"] + "  (coming soon)", ""
                 s.blit(self.font.render(title, True, (255, 255, 255)), (r.x + 58, r.y + 6))
-                need = ("Beat all %d levels" % rw["need"] if rw["need"] == len(ev["levels"])
-                        else "Beat %d level%s" % (rw["need"], "" if rw["need"] == 1 else "s"))
-                status = ("EARNED" if earned else "%d / %d" % (min(n, rw["need"]), rw["need"])
+                need = reward_text(ev, rw)
+                status = ("EARNED" if earned else "%d / %d" % reward_count(
+                    ev, rw, lambda r, ev=ev: self.event_beaten(ev, r))
                           if st != "ended" else "missed")
                 s.blit(self.small.render(need + ("   " + credit if credit else ""), True,
                                          (170, 178, 220)), (r.x + 58, r.y + 28))
