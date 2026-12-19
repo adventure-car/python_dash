@@ -12935,6 +12935,27 @@ class Game:
             if cell and not d["fill"]:
                 self.des_paint(cell, d["paint"] if d["stroke"] == 1 else ".")
 
+    def des_guide(self, mode, size):
+        """The outline of the mode's classic skin over the grid, so a drawing can match
+        its size (robot / spider / swing: just the body part the grid stands for)."""
+        cache = self.__dict__.setdefault("_des_guides", {})
+        if (mode, size) in cache:
+            return cache[(mode, size)]
+        dummy = Player()
+        dummy.mode, dummy.anim, dummy.on_ground = mode, 0, True
+        spr = make_sprite(dummy, dict(SKINS[mode][0], style="classic"))
+        if mode in CUSTOM_BODY_AT:
+            px, x, y = CUSTOM_BODY_AT[mode]
+            spr = spr.subsurface(pygame.Rect(x, y, SKIN_GRID * px, SKIN_GRID * px)).copy()
+        big = pygame.transform.scale(spr, size)
+        out = pygame.Surface(size, pygame.SRCALPHA)
+        for part in pygame.mask.from_surface(big, 60).connected_components(30):
+            pts = part.outline(2)
+            if len(pts) > 2:
+                pygame.draw.lines(out, (140, 230, 255, 150), True, pts, 2)
+        cache[(mode, size)] = out
+        return out
+
     def draw_designer(self):
         s = self.screen
         d = self.des
@@ -12966,6 +12987,7 @@ class Game:
             col = (90, 96, 150) if i in (0, SKIN_GRID // 2, SKIN_GRID) else (46, 50, 84)
             pygame.draw.line(s, col, (g.x + i * c, g.y), (g.x + i * c, g.bottom))
             pygame.draw.line(s, col, (g.x, g.y + i * c), (g.right, g.y + i * c))
+        s.blit(self.des_guide(d["mode"], g.size), g.topleft)    # the classic skin's outline
         if d["mirror"]:
             pygame.draw.line(s, (255, 220, 90), (g.centerx, g.y), (g.centerx, g.bottom), 2)
         cell = self.des_cell((mx, my))
