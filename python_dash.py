@@ -4032,7 +4032,9 @@ SKINS = {m: [dict(id=i, name=(tn if len(cols) == 1 else "%s (%s)" % (tn, cn)), t
          for m in MODE_ORDER}
 
 
-SKIN_TASK_KINDS = ("BEATN", "ALL", "DEMONS", "TOP", "UPLOADS")
+SKIN_TASK_KINDS = ("BEATN", "ALL", "DEMONS", "TOP", "UPLOADS", "ONLINE", "online")
+# ("ONLINE:3" = beat 3 online levels (not yours); "online:<file or name>" = beat that
+#  online level)
 
 
 def skin_types(mode):
@@ -12190,7 +12192,23 @@ class Game:
             return int(any(self.ranked_beaten(r) for r in RANKED_LEVELS[:n])), 1
         if kind == "UPLOADS":
             return self.my_upload_count(), int(arg)
+        if kind == "ONLINE":
+            return len(self.online_beaten()), int(arg)
+        if kind == "online":
+            found = self.find_online(arg.strip()) if hasattr(self, "other") else None
+            return int(bool(found) and self.save.get("other:" + found["file"], 0) >= 100), 1
         return 0, 1
+
+    def online_beaten(self):
+        """Save keys of online levels you've beaten - not ones you made yourself."""
+        me = account_key(self.account) if self.account else None
+        mine = {"other:" + os.path.basename(d.path or "") for d in getattr(self, "other", [])
+                if me and account_key(getattr(d, "author", "") or "") == me}
+        online = {lv["file"] for lv in self.online.get("levels", [])
+                  if lv.get("author") and me and account_key(lv["author"]) == me} \
+            if self.online.get("status") == "ok" else set()
+        return {k for k in self.beaten_keys() if k.startswith("other:") and k not in mine
+                and k[6:] not in online}
 
     def task_text(self, task):
         """What a task asks, with your progress."""
@@ -12210,6 +12228,13 @@ class Game:
                 return "Have %s of your levels online - sign in first" % arg
             return "Have %s of your levels online (now: %d)" % (arg, min(have, need))   # (also
             #                                                   counts your main levels)
+        if kind == "ONLINE":
+            return "Beat %s online level%s (you've beaten %d)" % (arg, plural,
+                                                                  min(have, need))
+        if kind == "online":
+            found = self.find_online(arg.strip()) if hasattr(self, "other") else None
+            return "Beat %s on the Online tab to unlock it" % (
+                found["name"] if found else arg.strip())
         return task
 
     def coin_count(self, kind):

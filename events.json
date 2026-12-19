@@ -15,7 +15,8 @@
     {"need": 1, "skin": "custom:santa-hat.json"},
     {"need": 0, "skin": "custom:snowflake.json"},
     {"need": 0, "skin": "custom:gingerbread.json"}
-   ]
+   ],
+   "yearly": true
   }
  ]
 }
