@@ -1,0 +1,29 @@
+{
+ "name": "Butterfly",
+ "mode": "wave",
+ "creator": "",
+ "unlock": "EVENT",
+ "colors": [
+  "royal",
+  "bubblegum",
+  "orange"
+ ],
+ "pixels": [
+  "................",
+  "................",
+  "................",
+  ".....OO...OO....",
+  "....OPPO.OPPO...",
+  "....OPSPOPSPO...",
+  "....OPPPNPPPO...",
+  ".....OOONNNNKO..",
+  ".....OOONNNNKO..",
+  "....OPPPNPPPO...",
+  "....OPSPOPSPO...",
+  "....OPPO.OPPO...",
+  ".....OO...OO....",
+  "................",
+  "................",
+  "................"
+ ]
+}

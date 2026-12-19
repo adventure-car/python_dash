@@ -1,0 +1,29 @@
+{
+ "name": "Ghost",
+ "mode": "swing",
+ "creator": "",
+ "unlock": "EVENT",
+ "colors": [
+  "mono",
+  "bubblegum",
+  "ocean"
+ ],
+ "pixels": [
+  "................",
+  ".....OOOOOO.....",
+  "....OPPPPPPO....",
+  "...OPPPPPPPPO...",
+  "..OPPKKPPKKPPO..",
+  "..OPPKKPPKKPPO..",
+  "..OPSPPPPPPSPO..",
+  "..OPPPPKKPPPPO..",
+  "..OPPPPKKPPPPO..",
+  "..OPPPPPPPPPPO..",
+  "..OPPPPPPPPPPO..",
+  "..OPOPPOOPPOPO..",
+  "..OO.OO..OO.OO..",
+  "................",
+  "................",
+  "................"
+ ]
+}
