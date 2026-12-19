@@ -208,6 +208,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from collections import defaultdict, deque
+import datetime
 
 import pygame
 
@@ -5335,12 +5336,15 @@ def fetch_hardest(out, fresh=False):
 #     "rewards": [{"need": 1, "skin": "custom:santa-hat-axo.json"},
 #                 {"need": 0, "skin": "striped_red"},          (need 0 = all its levels)
 #                 {"levels": ["ingame:Snowy Start"], "skin": "custom:snowflake.json"}],
-#     "only_during": true}]}
+#     "only_during": true, "yearly": false}]}
 # "skin" is a skin type (every colour of it) or one colour's id.  A reward with "levels"
 # needs those exact levels beaten (instead of any "need" of them).  A main level whose
 # _main_levels.json entry has "event": "<id>" stays hidden until its event starts.
 # "only_during": the event's levels (main and online - built-in ones can't be hidden)
 # can only be played while it's on: hidden before and after.
+# "yearly": it comes back every year on the same dates (beats count again each year;
+# rewards once earned stay).  The EVENTS screen lists events on now, upcoming ones
+# starting within EVENT_SOON_DAYS, and past ones.
 # --------------------------------------------------------------------------
 EVENTS_FILE = "events.json"
 EVENTS_CACHE = os.path.join(DATA_DIR, "events.json")
@@ -5398,13 +5402,79 @@ def clean_events(data):
                     "start": start, "end": end, "levels": levels[:20],
                     "rewards": rewards[:10],
                     # true: its levels can only be played while the event is on
-                    "only_during": bool(ev.get("only_during"))})
+                    "only_during": bool(ev.get("only_during")),
+                    # true: it comes back every year on the same dates
+                    "yearly": bool(ev.get("yearly"))})
     return out
 
 
-def event_state(ev, day=None):
+EVENT_SOON_DAYS = 30          # upcoming events show on the EVENTS screen this close
+
+
+def _ev_date(v):
+    return datetime.date(*(int(x) for x in v.split("-")))
+
+
+def event_runs(ev, day=None):
+    """Every time the event runs, up to a year after *day*: [(start, end)] as
+    "YYYY-MM-DD".  A yearly event runs on the same dates each year (Feb 29 -> Feb 28)."""
     day = day or event_today()
-    return "upcoming" if day < ev["start"] else "ended" if day > ev["end"] else "active"
+    if not ev.get("yearly"):
+        return [(ev["start"], ev["end"])]
+    s0, e0 = _ev_date(ev["start"]), _ev_date(ev["end"])
+    length, out = e0 - s0, []
+    for y in range(s0.year, _ev_date(day).year + 2):
+        try:
+            st = s0.replace(year=y)
+        except ValueError:                                   # (Feb 29 in a normal year)
+            st = s0.replace(year=y, day=28)
+        out.append((st.isoformat(), (st + length).isoformat()))
+    return out
+
+
+def event_span(ev, day=None):
+    """(start, end) of the run that matters on *day*: the one that's on, else the next one
+    if it starts within EVENT_SOON_DAYS, else the last one that ended, else the first."""
+    day = day or event_today()
+    runs = event_runs(ev, day)
+    for a, b in runs:
+        if a <= day <= b:
+            return a, b
+    nxt = [r for r in runs if r[0] > day]
+    past = [r for r in runs if r[1] < day]
+    if nxt and (event_days(day, nxt[0][0]) <= EVENT_SOON_DAYS or not past):
+        return nxt[0]
+    return past[-1] if past else runs[0]
+
+
+def event_state(ev, day=None):
+    """"active" while it runs, "upcoming" before it first starts, "ended" after a run
+    (a yearly event between two runs is "ended" - its last run is over)."""
+    day = day or event_today()
+    runs = event_runs(ev, day)
+    if any(a <= day <= b for a, b in runs):
+        return "active"
+    return "ended" if any(b < day for a, b in runs) else "upcoming"
+
+
+def event_section(ev, day=None):
+    """Where the EVENTS screen lists it: "now", "upcoming" (starts within
+    EVENT_SOON_DAYS), "past", or None (not shown yet)."""
+    day = day or event_today()
+    st = event_state(ev, day)
+    if st == "active":
+        return "now"
+    a, _ = event_span(ev, day)
+    if a > day and event_days(day, a) <= EVENT_SOON_DAYS:
+        return "upcoming"
+    return "past" if st == "ended" else None
+
+
+def event_run_id(ev, day=None):
+    """Which run beats are saved under: the event's id (a yearly event: id@year)."""
+    if not ev.get("yearly"):
+        return ev["id"]
+    return "%s@%s" % (ev["id"], event_span(ev, day)[0][:4])
 
 
 def reward_text(ev, rw):
@@ -12450,7 +12520,7 @@ class Game:
 
     def event_beaten(self, ev, ref):
         u = self.save.get("__unlocks__")
-        return isinstance(u, dict) and bool(u.get("event:%s:%s" % (ev["id"], ref)))
+        return isinstance(u, dict) and bool(u.get("event:%s:%s" % (event_run_id(ev), ref)))
 
     def event_count(self, ev):
         return sum(1 for r in ev["levels"] if self.event_beaten(ev, r))
@@ -12476,8 +12546,8 @@ class Game:
                 continue
             for ref in ev["levels"]:
                 if self.event_ref_matches(ref, d):
-                    u["event:%s:%s" % (ev["id"], ref)] = True
-            beaten = lambda r, ev=ev: bool(u.get("event:%s:%s" % (ev["id"], r)))
+                    u["event:%s:%s" % (event_run_id(ev), ref)] = True
+            beaten = lambda r, ev=ev: bool(u.get("event:%s:%s" % (event_run_id(ev), r)))
             for rw in ev["rewards"]:
                 if reward_earned(ev, rw, beaten) and not u.get("reward:" + rw["skin"]):
                     u["reward:" + rw["skin"]] = True
@@ -12488,11 +12558,14 @@ class Game:
         return got
 
     def sorted_events(self):
-        order = {"active": 0, "upcoming": 1, "ended": 2}
-        return sorted(EVENTS, key=lambda ev: (order[event_state(ev)],
-                                              ev["start"] if event_state(ev) != "ended"
-                                              else "~" + str(99999999 - int(
-                                                  ev["end"].replace("-", "")))))
+        """The events the EVENTS screen shows: on now, upcoming (soonest first), then
+        past (latest first).  Upcoming ones more than EVENT_SOON_DAYS away aren't shown."""
+        order = {"now": 0, "upcoming": 1, "past": 2}
+        shown = [(event_section(ev), event_span(ev), ev) for ev in EVENTS]
+        shown = [x for x in shown if x[0]]
+        return [ev for sec, span, ev in sorted(
+            shown, key=lambda x: (order[x[0]], x[1][0] if x[0] != "past"
+                                  else str(99999999 - int(x[1][1].replace("-", "")))))]
 
     def open_events(self):
         self.state = "events"
@@ -12501,9 +12574,21 @@ class Game:
         if any(r.startswith("online:") for ev in EVENTS for r in ev["levels"]):
             self.fetch_online()
 
+    EV_SECTIONS = {"now": ("ON NOW", (120, 240, 150)), "upcoming": ("UPCOMING", (255, 220, 110)),
+                   "past": ("PAST EVENTS", (160, 165, 200))}
+
     def ev_tab_rect(self, i, n):
-        w = min(200, (W - 40) // max(1, n) - 8)
-        return pygame.Rect(W // 2 - (n * (w + 8) - 8) // 2 + i * (w + 8), 92, w, 30)
+        """Tab i of the event tabs, in groups (on now / upcoming / past) with a gap
+        between groups."""
+        secs = [event_section(ev) for ev in self.sorted_events()]
+        if len(secs) != n:
+            secs = ["now"] * n
+        gaps = sum(1 for k in range(1, n) if secs[k] != secs[k - 1])
+        w = max(60, min(190, (W - 40 - gaps * 26) // max(1, n) - 8))
+        total = n * (w + 8) - 8 + gaps * 26
+        x = W // 2 - total // 2 + i * (w + 8) + 26 * sum(
+            1 for k in range(1, i + 1) if secs[k] != secs[k - 1])
+        return pygame.Rect(x, 94, w, 30)
 
     def ev_level_rect(self, i):
         return pygame.Rect(30, 262 + i * 42, 440, 38)
@@ -12552,7 +12637,7 @@ class Game:
                     self.play_event_level(ev, ev["levels"][k])
         elif e.type == pygame.MOUSEBUTTONDOWN and e.button == 1 and ev:
             for i in range(len(evs)):
-                if len(evs) > 1 and self.ev_tab_rect(i, len(evs)).collidepoint(e.pos):
+                if self.ev_tab_rect(i, len(evs)).collidepoint(e.pos):
                     self.ev_sel = i
                     return
             for i, ref in enumerate(ev["levels"][:6]):
@@ -12573,7 +12658,13 @@ class Game:
             s.blit(m, (W // 2 - m.get_width() // 2, 240))
         else:
             self.ev_sel = min(self.ev_sel, len(evs) - 1)
-            if len(evs) > 1:
+            secs = [event_section(e2) for e2 in evs]
+            for i, sec in enumerate(secs):                 # section names over the tabs
+                if i == 0 or secs[i - 1] != sec:
+                    label, lc = self.EV_SECTIONS[sec]
+                    r = self.ev_tab_rect(i, len(evs))
+                    s.blit(self.tiny.render(label, True, lc), (r.x + 2, r.y - 17))
+            if evs:
                 for i, e2 in enumerate(evs):
                     r = self.ev_tab_rect(i, len(evs))
                     on = i == self.ev_sel
@@ -12586,22 +12677,28 @@ class Game:
                     s.blit(nt, nt.get_rect(center=r.center))
             ev = evs[self.ev_sel]
             st, today = event_state(ev), event_today()
+            ev_start, ev_end = event_span(ev)
+            if st == "ended" and ev_start > today:
+                st = "upcoming"            # (a yearly event coming back soon)
             nice = lambda d: time.strftime("%b %d", time.strptime(d, "%Y-%m-%d")).replace(
                 " 0", " ")
             if st == "active":
-                left = event_days(today, ev["end"])
+                left = event_days(today, ev_end)
                 when = "ON NOW - %s (%s)" % ("last day!" if left == 0 else "ends in %d day%s"
-                                            % (left, "" if left == 1 else "s"), nice(ev["end"]))
+                                            % (left, "" if left == 1 else "s"), nice(ev_end))
                 col = (120, 240, 150)
             elif st == "upcoming":
-                n = event_days(today, ev["start"])
+                n = event_days(today, ev_start)
                 when = "Starts in %d day%s (%s - %s)" % (n, "" if n == 1 else "s",
-                                                         nice(ev["start"]), nice(ev["end"]))
+                                                         nice(ev_start), nice(ev_end))
                 col = (255, 220, 110)
             else:
                 when = ("Ended %s - its levels and rewards are over" if ev.get("only_during")
-                        else "Ended %s - its levels stay, but rewards are over") % nice(ev["end"])
+                        else "Ended %s - its levels stay, but rewards are over") % (
+                    nice(ev_end) + (" " + ev_end[:4] if ev_end[:4] != today[:4] else ""))
                 col = (160, 165, 200)
+            if ev.get("yearly"):
+                when += "   - every year"
             nt = self.mid.render(ev["name"], True, (255, 255, 255))
             s.blit(nt, (30, 136))
             s.blit(self.font.render(when, True, col), (32, 176))
@@ -12678,13 +12775,14 @@ class Game:
         r = pygame.Rect(W - 200, 196, 180, 62)
         if not evs:
             return r, ["EVENTS", "none right now"], (120, 130, 190)
-        ev, st = evs[0], event_state(evs[0])
+        ev, sec = evs[0], event_section(evs[0])
+        st = {"now": "active", "upcoming": "upcoming"}.get(sec, "ended")
         if st == "active":
-            left = event_days(event_today(), ev["end"])
+            left = event_days(event_today(), event_span(ev)[1])
             return r, ["EVENT ON NOW!", ev["name"], "last day!" if left == 0 else
                        "%d day%s left" % (left, "" if left == 1 else "s")], (120, 240, 150)
         if st == "upcoming":
-            n = event_days(event_today(), ev["start"])
+            n = event_days(event_today(), event_span(ev)[0])
             return r, ["EVENT SOON", ev["name"], "in %d day%s" % (n, "" if n == 1 else "s")], \
                 (255, 220, 110)
         return r, ["EVENTS", "see past events"], (120, 130, 190)
