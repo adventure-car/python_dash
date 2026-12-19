@@ -1,0 +1,29 @@
+{
+ "name": "Rainbow",
+ "mode": "robot",
+ "creator": "",
+ "unlock": "EVENT",
+ "colors": [
+  "royal",
+  "classic",
+  "inferno"
+ ],
+ "pixels": [
+  "...OOOOOOOOOO...",
+  "...OWWWWWWWWO...",
+  "...OWKWWWWKWO...",
+  "...OWWWWWWWWO...",
+  "...OWWKKKKWWO...",
+  "...OOOOOOOOOO...",
+  "..OOOOOOOOOOOO..",
+  ".ORRRRRRRRRRRRO.",
+  ".OYYYYYYYYYYYYO.",
+  ".OEEEEEEEEEEEEO.",
+  ".OBBBBBBBBBBBBO.",
+  ".OPPPPPPPPPPPPO.",
+  "..OOOOOOOOOOOO..",
+  "...OSSO..OSSO...",
+  "...OOOO..OOOO...",
+  "................"
+ ]
+}

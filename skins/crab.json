@@ -1,0 +1,29 @@
+{
+ "name": "Crab",
+ "mode": "spider",
+ "creator": "",
+ "unlock": "EVENT",
+ "colors": [
+  "inferno",
+  "orange",
+  "red"
+ ],
+ "pixels": [
+  "................",
+  "................",
+  "................",
+  "................",
+  "..OOO......OOO..",
+  ".OPPPO....OPPPO.",
+  ".OPOPO....OPOPO.",
+  "..OO.O....O.OO..",
+  ".....OK..KO.....",
+  "...OOOOOOOOOO...",
+  "..OPPPPPPPPPPO..",
+  ".OPPSPPPPPPSPPO.",
+  ".OPPPPPPPPPPPPO.",
+  "..OPPPPPPPPPPO..",
+  "...OOOOOOOOOO...",
+  "................"
+ ]
+}

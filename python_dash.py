@@ -480,7 +480,8 @@ BG_COLORS = [None] + DEFAULT_PALETTE             # (kept for older code paths)
 COLORABLE = {"block", "spike"} | set(RAMPS) | set(SIDE_SPIKES)  # kinds that take a colour
 THEMES = [("", "NORMAL"), ("underwater", "UNDERWATER"), ("ocean", "OCEAN"), ("city", "CITY"),
           ("crystal", "CRYSTAL"), ("backyard", "BACKYARD"), ("surface", "WATER SURFACE"),
-          ("vault", "GOLD VAULT"), ("winter", "WINTER")]
+          ("vault", "GOLD VAULT"), ("winter", "WINTER"), ("spring", "SPRING"),
+          ("summer", "SUMMER"), ("fall", "FALL")]
 # The GOLD VAULT theme also turns a level's colours gold (when it is the whole level's
 # theme): background, floor and ceiling lines, and every object left on "auto" colour.
 VAULT_BG = (44, 30, 10)
@@ -13761,6 +13762,8 @@ class Game:
             self.draw_vault(cam)
         elif theme == "winter":
             self.draw_winter(cam)
+        elif theme in ("spring", "summer", "fall"):
+            self.draw_season(theme, cam)
         else:                                    # NORMAL: a parallax grid
             s = self.screen
             grid = tuple(min(255, v + 14) for v in bg)
@@ -13837,6 +13840,131 @@ class Game:
             x = (i * 97 + math.sin((t + i * 30) * 0.03) * 14 - cam * 0.2 * sp) % W
             y = (i * 61 + t * sp) % FLOOR
             pygame.draw.circle(s, (240, 245, 255), (int(x), int(y)), 1 + i % 3)
+
+    # ---- seasons: SPRING (blossom meadow), SUMMER (beach), FALL (autumn dusk) -------------
+    SEASONS = {
+        "spring": {"sky": ((120, 190, 245), (205, 235, 255)), "sun": (250, 245, 200),
+                   "hills": ((120, 190, 120), (90, 165, 95)), "trunk": (110, 80, 60),
+                   "leaves": ((255, 185, 215), (250, 160, 200), (255, 225, 240)),
+                   "fall": ((255, 190, 220), (255, 235, 245)), "clouds": True},
+        "summer": {"sky": ((60, 160, 240), (180, 230, 255)), "sun": (255, 235, 120),
+                   "hills": ((40, 150, 200), (240, 215, 150)), "trunk": (150, 110, 70),
+                   "leaves": ((60, 170, 80), (80, 190, 90), (50, 150, 70)),
+                   "fall": None, "clouds": True, "palms": True},
+        "fall": {"sky": ((60, 40, 90), (245, 150, 80)), "sun": (255, 225, 170),
+                 "hills": ((110, 60, 60), (80, 45, 40)), "trunk": (70, 45, 35),
+                 "leaves": ((235, 120, 40), (210, 70, 40), (240, 180, 60)),
+                 "fall": ((235, 120, 40), (210, 70, 40), (240, 180, 60)), "clouds": False,
+                 "pumpkins": True},
+    }
+
+    def make_season(self, kind):
+        c = self.SEASONS[kind]
+        sky = pygame.Surface((W, FLOOR))
+        (r0, g0, b0), (r1, g1, b1) = c["sky"]
+        for y in range(FLOOR):
+            u = y / FLOOR
+            pygame.draw.line(sky, (int(r0 + (r1 - r0) * u), int(g0 + (g1 - g0) * u),
+                                   int(b0 + (b1 - b0) * u)), (0, y), (W, y))
+        rnd = random.Random(len(kind) * 7)
+        if kind == "fall":                                          # a big low moon
+            pygame.draw.circle(sky, c["sun"], (760, 150), 54)
+            pygame.draw.circle(sky, (250, 210, 150), (745, 140), 10)
+            pygame.draw.circle(sky, (250, 210, 150), (780, 170), 7)
+        else:
+            pygame.draw.circle(sky, c["sun"], (800, 80), 42)
+            if kind == "summer":
+                for a in range(12):
+                    ang = a * math.pi / 6
+                    pygame.draw.line(sky, c["sun"], (800 + 52 * math.cos(ang),
+                                                     80 + 52 * math.sin(ang)),
+                                     (800 + 68 * math.cos(ang), 80 + 68 * math.sin(ang)), 4)
+        layers = []
+        for k in range(2):
+            surf = pygame.Surface((1600, FLOOR), pygame.SRCALPHA)
+            base, amp = (170, 30) if k == 0 else (90, 22)
+            if kind == "summer" and k == 0:                         # the sea, then sand
+                pygame.draw.rect(surf, c["hills"][0], (0, FLOOR - base, 1600, base))
+                for x in range(0, 1600, 60):
+                    pygame.draw.arc(surf, (230, 245, 255), (x, FLOOR - base - 6, 60, 14),
+                                    0, math.pi, 2)
+                layers.append(surf)
+                continue
+            hy = lambda x: FLOOR - base - amp * math.sin(x * 2 * math.pi / 800 + k * 2) \
+                - amp * 0.4 * math.sin(x * 2 * math.pi / 400 + k)
+            pts = [(0, FLOOR)] + [(x, hy(x)) for x in range(0, 1601, 20)] + [(1600, FLOOR)]
+            pygame.draw.polygon(surf, c["hills"][k], pts)
+            x = 40 + k * 70
+            while x < 1560:
+                y0 = hy(x)
+                h = rnd.randint(60, 100) * (1 if k else 0.7)
+                if c.get("palms") and k:                            # palm trees
+                    pts2 = [(x + math.sin(j / 6) * 18, y0 - h * j / 6) for j in range(7)]
+                    pygame.draw.lines(surf, c["trunk"], False, pts2, 7)
+                    tx, ty = pts2[-1]
+                    for a in range(6):
+                        ang = math.pi + a * math.pi / 5
+                        pygame.draw.line(surf, c["leaves"][a % 3], (tx, ty),
+                                         (tx + 46 * math.cos(ang), ty - 18 * math.sin(ang)
+                                          + 14), 6)
+                    if rnd.random() < 0.5:                         # a beach ball
+                        pygame.draw.circle(surf, (255, 90, 90), (int(x + 50), int(y0 - 9)), 9)
+                        pygame.draw.circle(surf, (255, 255, 255), (int(x + 50), int(y0 - 9)),
+                                           9, 3)
+                elif not c.get("palms"):                            # round trees
+                    pygame.draw.rect(surf, c["trunk"], (x - 4, y0 - h * 0.55, 8, h * 0.55))
+                    for j in range(4):
+                        pygame.draw.circle(surf, c["leaves"][j % 3],
+                                           (int(x + (j - 1.5) * h * 0.14),
+                                            int(y0 - h * 0.6 - (j % 2) * h * 0.12)),
+                                           int(h * 0.22))
+                    if c.get("pumpkins") and k and rnd.random() < 0.5:
+                        px = int(x + 30)
+                        pygame.draw.ellipse(surf, (240, 130, 30), (px - 11, y0 - 16, 22, 16))
+                        pygame.draw.line(surf, (60, 110, 40), (px, y0 - 16), (px + 2, y0 - 21), 3)
+                    if kind == "spring" and k:                     # flowers in the grass
+                        for j in range(5):
+                            fx = int(x + rnd.randint(-40, 40))
+                            pygame.draw.circle(surf, ((255, 255, 255), (255, 220, 80),
+                                                      (255, 150, 200))[j % 3],
+                                               (fx, int(hy(fx) + 6)), 3)
+                x += rnd.randint(80, 180)
+            layers.append(surf)
+        return sky, layers
+
+    def draw_season(self, kind, cam):
+        s = self.screen
+        bits = self.__dict__.setdefault("_season_bits", {})
+        if kind not in bits:
+            bits[kind] = self.make_season(kind)
+        sky, layers = bits[kind]
+        s.blit(sky, (0, 0))
+        t = self.menu_t
+        c = self.SEASONS[kind]
+        if c["clouds"]:
+            for i in range(5):
+                x = (i * 230 - cam * 0.05 - t * 0.2) % (W + 300) - 150
+                y = 60 + (i * 47) % 110
+                for dx, dy, r in ((0, 0, 20), (22, -8, 24), (48, 0, 18), (24, 6, 20)):
+                    pygame.draw.circle(s, (250, 252, 255), (int(x + dx), int(y + dy)), r)
+        for k, layer in enumerate(layers):
+            off = int(cam * (0.12 + 0.18 * k)) % 1600
+            s.blit(layer, (-off, 0))
+            if off > 1600 - W:
+                s.blit(layer, (1600 - off, 0))
+        if c["fall"]:                                               # petals / leaves
+            for i in range(36):
+                sp = 0.5 + (i % 4) * 0.3
+                x = (i * 113 + math.sin((t + i * 40) * 0.025) * 30 - cam * 0.25 * sp) % W
+                y = (i * 71 + t * sp * 0.8) % FLOOR
+                a = (t * 0.05 + i) % (2 * math.pi)
+                pygame.draw.ellipse(s, c["fall"][i % len(c["fall"])],
+                                    (int(x), int(y), 4 + int(3 * abs(math.cos(a))), 4))
+        elif kind == "summer":                                      # sparkles on the sea
+            for i in range(14):
+                x = (i * 97 - cam * 0.12) % W
+                if math.sin(t * 0.08 + i * 1.7) > 0.5:
+                    pygame.draw.circle(s, (255, 255, 255), (int(x), FLOOR - 160 + (i * 37) % 60), 2)
 
     # ---- water surface theme ---------------------------------------------------------------
     def draw_surface(self, cam, wy):
