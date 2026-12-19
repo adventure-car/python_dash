@@ -9209,7 +9209,8 @@ class Game:
         if d.path is None and d.key in self._mode_cache:
             return self._mode_cache[d.key]
         lv = Level(d)
-        info = ([m for m, _ in lv.sections], len(lv.coins))
+        info = ([m for m, _ in lv.sections], len(lv.coins),
+                [(o.col, o.row) for o in lv.coins])   # (left to right)
         if d.path is None:                    # custom levels can change, don't cache
             self._mode_cache[d.key] = info
         return info
@@ -9219,6 +9220,15 @@ class Game:
 
     def level_coins(self, d):
         return self.level_info(d)[1]
+
+    def coin_marks(self, d, key=None):
+        """A level card's coins: (how many you have, how many it has, [got each one?]) -
+        the dots show exactly which coins (1st, 2nd, 3rd...) you've collected."""
+        have = {tuple(c) for c in self.save.get((key or d.key) + "#coins", [])
+                if isinstance(c, (list, tuple))}
+        cells = self.level_info(d)[2]
+        flags = [c in have for c in cells]
+        return (sum(flags), len(cells), flags)
 
     def reload_levels(self):
         self.custom = load_custom_levels(LEVEL_DIR)
@@ -9280,18 +9290,18 @@ class Game:
                 upd + (d.blurb,)), "tag": "UPDATE", "col": (255, 200, 60),
                 "modes": self.level_modes(d), "best": self.save.get(d.key, 0),
                 "path": d.path,
-                "coins": (len(self.save.get(d.key + "#coins", [])), self.level_coins(d))}
+                "coins": self.coin_marks(d)}
         need = getattr(d, "need_coins", 0)
         if need and self.coin_count("main") < need:      # (Golden Vault: still locked)
             return {"name": d.title, "sub": "LOCKED  -  collect %d coins in main levels to "
                     "unlock it (you have %d)" % (need, self.coin_count("main")),
                     "tag": "LOCKED", "col": (150, 150, 175), "modes": self.level_modes(d),
                     "best": self.save.get(d.key, 0), "path": d.path,
-                    "coins": (len(self.save.get(d.key + "#coins", [])), self.level_coins(d))}
+                    "coins": self.coin_marks(d)}
         return {"name": d.title, "sub": d.blurb, "tag": d.difficulty,
                 "col": DIFF_COLOR[d.difficulty], "modes": self.level_modes(d),
                 "best": self.save.get(d.key, 0), "path": d.path,
-                "coins": (len(self.save.get(d.key + "#coins", [])), self.level_coins(d))}
+                "coins": self.coin_marks(d)}
 
     def go_select(self, sel=0, tab=None):
         if tab is not None:
@@ -9458,8 +9468,7 @@ class Game:
                           "modes": [m for m in lv["modes"] if m in ACCENT],
                           # your progress - the same as on the Downloaded Levels tab
                           "best": best if (have or best) else None,
-                          "coins": (len(self.save.get(key + "#coins", [])),
-                                    min(MAX_COINS, int(lv.get("coins", 0) or 0)))
+                          "coins": self.online_coin_marks(lv, key)
                           if (have or best) else None})
         if not items:
             if self.online_diffs:
@@ -9671,6 +9680,15 @@ class Game:
         self.say("Downloaded %s" % lv["name"])
         self.go_select(i, RANKS_TAB)
         self.list_activate(i)
+
+    def online_coin_marks(self, lv, key):
+        """coin_marks for an Online-tab card (from your downloaded copy, if you have it)."""
+        d = next((t for t in getattr(self, "theirs_defs", []) if t.path
+                  and os.path.basename(t.path) == lv["file"]), None)
+        if d is not None:
+            return self.coin_marks(d, key)
+        return (len(self.save.get(key + "#coins", [])),
+                min(MAX_COINS, int(lv.get("coins", 0) or 0)))
 
     def find_online(self, ident):
         """An online level named in the hardest-levels list ("online:<file or name>"):
@@ -11694,12 +11712,14 @@ class Game:
                                 rect.centery - bt.get_height() // 2))
             coins = it.get("coins")
             if coins and coins[1]:
-                got, tot = coins
+                got, tot = coins[:2]
+                flags = coins[2] if len(coins) > 2 else [k < got for k in range(tot)]
                 cx0 = r.right - 210 - tot * 18
-                for k in range(tot):
+                for k in range(tot):                 # (in the order they come in the level)
                     cc = (cx0 + k * 18, r.y + ch - 27)
-                    pygame.draw.circle(s, (255, 205, 50) if k < got else (60, 60, 80), cc, 7)
-                    pygame.draw.circle(s, (255, 250, 200) if k < got else (110, 110, 140), cc,
+                    on = flags[k] if k < len(flags) else False
+                    pygame.draw.circle(s, (255, 205, 50) if on else (60, 60, 80), cc, 7)
+                    pygame.draw.circle(s, (255, 250, 200) if on else (110, 110, 140), cc,
                                        7, 1)
             best = it["best"]
             if best is not None:
