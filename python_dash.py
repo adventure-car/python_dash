@@ -19,12 +19,12 @@ The Python Dash server (optional)
   Set SERVER_URL (below, or the PYTHON_DASH_SERVER environment variable) to the address
   of python_dash_server.py running on the owner's computer.  Then accounts live on the
   server and progress syncs to its SQLite database automatically every time the game
-  saves, and U (upload) sends levels there for AXO or AugmentedMagic to review; the ones
+  saves, and U (upload) sends levels there for a mod to review; the ones
   they approve are put in the GitHub repo (levels/, or main_levels/ for main levels).
 
-Main levels (AugmentedMagic and AXO accounts only)
---------------------------------------------------
-  Signed in as AugmentedMagic, a MAIN LEVELS button appears on the home screen.  It lists
+Main levels (mods only: the AugmentedMagic and AXO accounts)
+-------------------------------------------------------------
+  Signed in as a mod, a MAIN LEVELS button appears on the home screen.  It lists
   every main level - all the built-in ones (Neon Gauntlet, ...) plus any added through
   the main levels folder.  Rename them, change their difficulty, or hide built-ins.  To
   add a level, drop its .json into the folder (or onto that screen) and set it up.  The
@@ -54,16 +54,16 @@ Uploading your levels
 ---------------------
   MY ONLINE LEVELS (on the BUILD LEVELS screen, with a server) lists your levels that are
   online.  Change one's name or description, replace the level with a newer version of
-  it, pick a song from the repo's music folder, or ask for a difficulty - AXO or
-  AugmentedMagic check every change first.
+  it, pick a song from the repo's music folder, or ask for a difficulty - a mod
+  checks every change first.
   MY MAIN LEVELS is the same, for your levels that became main levels (their
-  difficulty is set by AXO / AugmentedMagic).
+  difficulty is set by a mod).
   Versions: an approved level is v1.0; a new version of the level itself adds 0.1 (or,
   marked as a major update, goes to the next whole number: v1.4 -> v2.0).  Name,
   description and song changes keep the version.  When a level you downloaded has a
   newer version online, the Online and Downloaded tabs say so and ask to download it.
   On the BUILD LEVELS (Your Levels) screen, press U to upload the selected level.  With a
-  server (SERVER_URL) it goes there for AXO or AugmentedMagic to review.  Otherwise it is
+  server (SERVER_URL) it goes there for a mod to review.  Otherwise it is
   sent into the shared online folder (PythonDashSubmissions/) as a request - an admin reviews
   it from the MAIN LEVELS screen and adds the good ones.  Needs sign-in.
 
@@ -389,7 +389,7 @@ MAIN_DIR = (os.path.join(SHARED_DIR, "PythonDashMainLevels") if SHARED_DIR
 MAIN_META = os.path.join(MAIN_DIR, "_main_levels.json")   # names, difficulties, hidden
 SUBMIT_DIR = (os.path.join(SHARED_DIR, "PythonDashSubmissions") if SHARED_DIR
               else None)                                  # in-game level upload requests
-ADMIN_ACCOUNTS = {"augmentedmagic", "axo"}                # who can manage main levels
+ADMIN_ACCOUNTS = {"augmentedmagic", "axo"}                # the mods: who can manage main levels
 MAIN_DIFFICULTIES = ["AUTO", "TEST", "EASY", "NORMAL", "HARD", "INSANE", "DEMON"]
 DIFF_ORDER = ["AUTO", "TEST", "EASY", "NORMAL", "HARD", "INSANE", "DEMON"]
 # AUTO = the level plays itself: it can be finished without pressing anything.  The game
@@ -8499,7 +8499,7 @@ class Game:
         return out
 
     def go_admin(self, sel=0):
-        """The MAIN LEVELS screen (AugmentedMagic only)."""
+        """The MAIN LEVELS screen (mods only)."""
         if not self.is_admin():
             self.go_home()
             return
@@ -8824,8 +8824,8 @@ class Game:
                             {"old_password": old, "new_password": new},
                             self.server_user["token"])
             except ServerError as ex:
-                a["err"] = ("This server can't change passwords yet - ask AXO or "
-                            "AugmentedMagic to update it" if ex.status == 404 else str(ex))
+                a["err"] = ("This server can't change passwords yet - ask a mod to "
+                            "update it" if ex.status == 404 else str(ex))
                 a["fields"][0] = ""
                 return
         else:                                   # an account on this computer / the folder
@@ -9925,8 +9925,8 @@ class Game:
         self.say("Uploaded \"%s\" - an admin will review it before it's added" % data.name)
 
     def upload_to_server(self, it):
-        """Send a level to the Python Dash server.  It waits there until AXO or
-        AugmentedMagic look at it; the ones they approve are put in the GitHub repo."""
+        """Send a level to the Python Dash server.  It waits there until a mod
+        (AXO or AugmentedMagic) looks at it; the ones they approve are put in the GitHub repo."""
         if not self.server_user:
             self.say("Sign in first so your upload is sent under your name")
             return
@@ -9946,7 +9946,7 @@ class Game:
                 return
             try:
                 server_call("POST", "/api/levels/submit", body, token, timeout=120)
-                self.say("Uploaded \"%s\" - AXO or AugmentedMagic will review it" % data.name)
+                self.say("Uploaded \"%s\" - a mod will review it" % data.name)
             except ServerError as ex:
                 if ex.status == 0 and SUBMIT_DIR:     # every server is off: shared folder
                     try:
@@ -9992,7 +9992,7 @@ class Game:
         levels = [lv for lv in o.get("levels") or [] if bool(lv.get("main")) == main]
         if st != "ok" or not levels:
             none = (("None of your levels are main levels yet",
-                     "AXO or AugmentedMagic can make an online level of yours a main level")
+                     "A mod can make an online level of yours a main level")
                     if main else ("You don't have any levels online yet",
                                   "Upload one with U on the BUILD LEVELS screen"))
             msg = {"loading": ("Asking the server for your levels...", ""),
@@ -10061,7 +10061,7 @@ class Game:
             return ("YES  -  v%s -> v%d.0" % (v, a + 1) if f["major"]
                     else "no  -  v%s -> v%d.%d" % (v, a, b + 1))
         if f["info"].get("main"):
-            return "(a main level's difficulty is set by AXO / AugmentedMagic)"
+            return "(a main level's difficulty is set by a mod)"
         return "No request" if not f["req"] else MAIN_DIFFICULTIES[f["req"] - 1]
 
     def ol_change(self, key, d):
@@ -10117,7 +10117,7 @@ class Game:
         def send():
             try:
                 r = server_call("POST", "/api/my_levels/update", body, token, timeout=120)
-                f["result"] = (True, "Sent! AXO or AugmentedMagic will check it"
+                f["result"] = (True, "Sent! A mod will check it"
                                + ("  (it'll be v%s)" % r["version"]
                                   if r.get("version") != info.get("version") else ""))
             except ServerError as ex:
@@ -11767,7 +11767,7 @@ class Game:
             self.draw_home()
             return
         if st == "admin":
-            self.draw_list("MAIN LEVELS", "AugmentedMagic only: rename, re-rate or hide any main "
+            self.draw_list("MAIN LEVELS", "Mod only: rename, re-rate or hide any main "
                            "level - and add new ones through the folder",
                            "ENTER / click: set up    ESC: back")
             return
@@ -11825,11 +11825,11 @@ class Game:
         if st == "myonline":
             if self.my_kind == "main":
                 self.draw_list("MY MAIN LEVELS", "your levels that are main levels - every "
-                               "change is checked by AXO or AugmentedMagic first",
+                               "change is checked by a mod first",
                                "ENTER / click: view and change   R: refresh   ESC: back")
             else:
                 self.draw_list("MY ONLINE LEVELS", "your levels that are online now - every "
-                               "change is checked by AXO or AugmentedMagic first",
+                               "change is checked by a mod first",
                                "ENTER / click: view and change   R: refresh   ESC: back")
             return
         if st == "olform":
@@ -12830,11 +12830,11 @@ class Game:
         def send():
             try:
                 server_call("POST", "/api/skins/submit", {"skin": sk}, token, timeout=30)
-                self.say("Sent \"%s\" - AXO or AugmentedMagic will review it" % sk["name"])
+                self.say("Sent \"%s\" - a mod will review it" % sk["name"])
             except ServerError as ex:
                 if ex.status == 404:
-                    self.say("This server can't take skins yet - ask AXO or AugmentedMagic "
-                             "to update it")
+                    self.say("This server can't take skins yet - ask a mod to "
+                             "update it")
                 else:
                     self.say("Couldn't send it: %s" % ex)
         run_bg(send)
