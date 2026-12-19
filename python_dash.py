@@ -12624,6 +12624,8 @@ class Game:
         return pygame.Rect(30, 262 + i * 42, 440, 38)
 
     def ev_reward_rect(self, i, n=1):
+        if n > 6:                                  # (up to 8 rewards, smaller still)
+            return pygame.Rect(492, 260 + i * 31, 440, 29)
         if n > 4:                                  # (up to 6 rewards, a bit smaller)
             return pygame.Rect(492, 262 + i * 42, 440, 38)
         return pygame.Rect(492, 262 + i * 56, 440, 50)
@@ -12767,9 +12769,10 @@ class Game:
             s.blit(self.font.render("Rewards", True, (220, 225, 245)), (492, 234))
             dummy = Player()
             dummy.anim, dummy.on_ground = self.menu_t, True
-            n_rw = min(6, len(ev["rewards"]))
+            n_rw = min(8, len(ev["rewards"]))
             small = n_rw > 4
-            for i, rw in enumerate(ev["rewards"][:6]):
+            tiny = n_rw > 6
+            for i, rw in enumerate(ev["rewards"][:8]):
                 r = self.ev_reward_rect(i, n_rw)
                 found = self.event_reward_skin(rw["skin"])
                 u = self.save.get("__unlocks__")
@@ -12780,7 +12783,7 @@ class Game:
                 if found:
                     m, sk = found
                     dummy.mode = m
-                    sz = 34 if small else 44
+                    sz = 26 if tiny else 34 if small else 44
                     spr = pygame.transform.smoothscale(make_sprite(dummy, sk), (sz, sz))
                     s.blit(spr, (r.x + 6, r.y + 2))
                     title = "%s  (%s)" % (sk["type_name"] if sk["type"] == rw["skin"]
@@ -12788,8 +12791,12 @@ class Game:
                     credit = self.skin_credit(sk)
                 else:
                     title, credit = rw["skin"] + "  (coming soon)", ""
+                if tiny:                              # (one line: skin - what to beat)
+                    title += "  -  " + (reward_text(ev, rw) if not (
+                        st == "upcoming" and rw.get("levels")) else "Beat level " + " + ".join(
+                        str(ev["levels"].index(x) + 1) for x in rw["levels"]))
                 s.blit((self.small if small else self.font).render(title, True, (255, 255, 255)),
-                       (r.x + 58, r.y + (3 if small else 6)))
+                       (r.x + (40 if tiny else 58), r.y + (6 if tiny else 3 if small else 6)))
                 need = reward_text(ev, rw)
                 if st == "upcoming" and rw.get("levels"):      # (names stay a surprise)
                     need = "Beat level " + " + ".join(str(ev["levels"].index(x) + 1)
@@ -12797,8 +12804,10 @@ class Game:
                 status = ("EARNED" if earned else "%d / %d" % reward_count(
                     ev, rw, lambda r, ev=ev: self.event_beaten(ev, r))
                           if st != "ended" else "missed")
-                s.blit(self.small.render(need + ("   " + credit if credit else ""), True,
-                                         (170, 178, 220)), (r.x + 58, r.y + (20 if small else 28)))
+                if not tiny:
+                    s.blit(self.small.render(need + ("   " + credit if credit else ""), True,
+                                             (170, 178, 220)),
+                           (r.x + 58, r.y + (20 if small else 28)))
                 stt = self.small.render(status, True, (255, 220, 90) if earned else
                                         (200, 205, 235))
                 s.blit(stt, (r.right - stt.get_width() - 10, r.y + 6))

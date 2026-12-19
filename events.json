@@ -4,17 +4,51 @@
   {
    "id": "holiday-2026",
    "name": "Holiday Event",
-   "description": "Two snowy new levels - beat them before the event ends to earn holiday skins!",
+   "description": "Five snowy levels - each earns a holiday skin, and all five earn the Snowflake and Gingerbread!",
    "start": "2026-12-18",
    "end": "2027-01-05",
    "levels": [
     "ingame:Snowy Start",
-    "ingame:Candy Cane Lane"
+    "ingame:Candy Cane Lane",
+    "ingame:Frosty Flight",
+    "ingame:Ice Cave",
+    "ingame:Northern Lights"
    ],
    "rewards": [
     {
      "need": 1,
+     "levels": [
+      "ingame:Snowy Start"
+     ],
      "skin": "custom:santa-hat.json"
+    },
+    {
+     "need": 1,
+     "levels": [
+      "ingame:Candy Cane Lane"
+     ],
+     "skin": "custom:peppermint.json"
+    },
+    {
+     "need": 1,
+     "levels": [
+      "ingame:Frosty Flight"
+     ],
+     "skin": "custom:sleigh.json"
+    },
+    {
+     "need": 1,
+     "levels": [
+      "ingame:Ice Cave"
+     ],
+     "skin": "custom:snowman.json"
+    },
+    {
+     "need": 1,
+     "levels": [
+      "ingame:Northern Lights"
+     ],
+     "skin": "custom:reindeer.json"
     },
     {
      "need": 0,
@@ -81,7 +115,8 @@
      "skin": "custom:rainbow-robot.json"
     }
    ],
-   "yearly": true
+   "yearly": true,
+   "only_during": true
   },
   {
    "id": "summer-splash",
@@ -137,7 +172,8 @@
      "skin": "custom:shark.json"
     }
    ],
-   "yearly": true
+   "yearly": true,
+   "only_during": true
   },
   {
    "id": "harvest-night",
@@ -193,7 +229,8 @@
      "skin": "custom:scarecrow.json"
     }
    ],
-   "yearly": true
+   "yearly": true,
+   "only_during": true
   }
  ]
 }
