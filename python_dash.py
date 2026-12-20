@@ -441,6 +441,9 @@ def _local_server_up():
 
 # Server accounts are used when a server is set up above, or one runs on this computer.
 SERVER_ON = bool(SERVER_URL or BACKUP_SERVER_URLS) or _local_server_up()
+# A touch screen without a keyboard (a phone or tablet): the web version sets this.  The
+# game also notices touches by itself (Game.touch_seen).
+TOUCH_SCREEN = False
 OLD_SAVE_PATH = os.path.join(os.path.expanduser("~"), ".dash_test_course.json")
 MUSIC_DIR = os.path.join(DATA_DIR, "music")          # songs attached to levels
 MUSIC_EXTS = (".mp3", ".ogg", ".wav", ".flac", ".opus")
@@ -8259,6 +8262,8 @@ class Game:
         except (AttributeError, pygame.error):
             self._default_window = None
         self.clock = pygame.time.Clock()
+        self.touch_seen = False      # played by touch (a phone) ...
+        self.keys_seen = False       # ... or with a keyboard
         self.font = pygame.font.Font(None, 26)
         self.small = pygame.font.Font(None, 22)
         self.tiny = pygame.font.Font(None, 19)
@@ -10755,6 +10760,10 @@ class Game:
     def handle_event(self, e):
         if e.type == pygame.QUIT:
             self.quit()
+        if e.type == pygame.FINGERDOWN:
+            self.touch_seen = True
+        elif e.type == pygame.KEYDOWN:
+            self.keys_seen = True
         if e.type == pygame.DROPFILE:               # drag a level .json onto the window
             if self.state == "admin" and e.file.lower().endswith(".json"):
                 self.admin_import(e.file)
@@ -11168,14 +11177,31 @@ class Game:
             self.scroll = max(0, min(self.scroll - e.y, max(0, n - VISIBLE_CARDS)))
 
     # ---- pause menu ---------------------------------------------------------------------
+    def no_keyboard(self):
+        """Playing by touch (a phone or tablet) without a keyboard: the P key's practice
+        mode gets a button in the pause menu."""
+        return (TOUCH_SCREEN or self.touch_seen) and not self.keys_seen
+
     def pause_labels(self):
-        return ["RESUME", "RETRY", "RETURN TO EDITOR" if self.playtest else
-                "RETURN TO LEVEL SELECT"]
+        labels = ["RESUME", "RETRY"]
+        if self.no_keyboard():
+            labels.append("NORMAL MODE" if self.practice else "PRACTICE MODE")
+        return labels + ["RETURN TO EDITOR" if self.playtest else "RETURN TO LEVEL SELECT"]
 
     def pause_rect(self, i):
         r = pygame.Rect(0, 0, 400, 56)
-        r.midtop = (W // 2, 250 + i * 72)
+        if len(self.pause_labels()) > 3:
+            r.midtop = (W // 2, 238 + i * 64)
+        else:
+            r.midtop = (W // 2, 250 + i * 72)
         return r
+
+    def toggle_practice(self):
+        self.practice = not self.practice
+        if (not self.practice and self.assisted and not self.playtest
+                and self.player.alive and not self.finished):
+            self.say("Normal mode - but this attempt used practice, so it won't "
+                     "count. Restart for a run that counts")
 
     def pause(self):
         if self.finished or self.paused:
@@ -11191,12 +11217,16 @@ class Game:
             self.resume_music()
 
     def pause_activate(self, i):
-        if i == 0:
+        label = self.pause_labels()[i]
+        if label == "RESUME":
             self.resume()
-        elif i == 1:                          # RETRY: start again (like R)
+        elif label == "RETRY":                # start again (like R)
             self.paused = False
             self.input_lock = True
             self.restart()
+        elif label in ("PRACTICE MODE", "NORMAL MODE"):   # (like P) and carry on
+            self.toggle_practice()
+            self.resume()
         else:
             self.paused = False
             self.back_from_play()
@@ -11222,6 +11252,7 @@ class Game:
 
     def pause_event(self, e):
         n = len(self.pause_labels())
+        self.pause_sel = min(self.pause_sel, n - 1)   # (the PRACTICE button can go away)
         if e.type == pygame.KEYDOWN:
             if e.key in (pygame.K_ESCAPE, pygame.K_p):
                 self.resume()
@@ -11322,11 +11353,7 @@ class Game:
             elif e.key in (pygame.K_RETURN, pygame.K_KP_ENTER) and self.finished:
                 self.back_from_play()
             elif e.key == pygame.K_p:
-                self.practice = not self.practice
-                if (not self.practice and self.assisted and not self.playtest
-                        and self.player.alive and not self.finished):
-                    self.say("Normal mode - but this attempt used practice, so it won't "
-                             "count. Press R for a run that counts")
+                self.toggle_practice()
             elif e.key == pygame.K_h:
                 self.show_hitboxes = not self.show_hitboxes
                 self.save_settings()
