@@ -10294,8 +10294,8 @@ class Game:
             self.quit()
         if e.type == pygame.FINGERDOWN:
             self.touch_seen = True
-        elif e.type == pygame.KEYDOWN:
-            self.keys_seen = True
+        elif e.type == pygame.KEYDOWN and not getattr(e, "virtual", False):
+            self.keys_seen = True             # (not the web version's phone keyboard)
         if e.type == pygame.DROPFILE:               # drag a level .json onto the window
             if self.state == "admin" and e.file.lower().endswith(".json"):
                 self.admin_import(e.file)
@@ -10698,6 +10698,22 @@ class Game:
             self.scroll = max(0, min(self.scroll - e.y, max(0, n - VISIBLE_CARDS)))
 
     # ---- pause menu ---------------------------------------------------------------------
+    def text_entry_active(self):
+        """Is a text box waiting for typing?  (The web version opens a phone's on-screen
+        keyboard while it is.)"""
+        st = self.state
+        if st in ("account", "olform", "mainsetup"):
+            return True
+        if st == "skindesign":
+            return bool(getattr(self, "des", {}).get("typing"))
+        if st == "select":
+            return bool(getattr(self, "online_typing", False))
+        if st == "editor":
+            ed = getattr(self, "editor", None)
+            return bool(ed and ed.modal in ("save", "rename", "desc", "text", "group",
+                                            "props"))
+        return False
+
     def no_keyboard(self):
         """Playing by touch (a phone or tablet) without a keyboard: the P key's practice
         mode gets a button in the pause menu."""
