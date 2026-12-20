@@ -73,6 +73,9 @@ window.pdKeys = function (p) {
 window.pdParam = function (n) { try { return new URLSearchParams(location.search).get(n) || ''; }
                                 catch (e) { return ''; } };
 window.pdHttps = function () { return location.protocol === 'https:' ? 1 : 0; };
+window.pdTouch = function () {
+  try { return (navigator.maxTouchPoints > 0 && matchMedia('(pointer: coarse)').matches) ? 1 : 0; }
+  catch (e) { return 0; } };
 """)
 
 
@@ -222,6 +225,7 @@ def load_game():
 
 def adapt_for_browser(pd):
     pd.net_request = browser_request
+    pd.TOUCH_SCREEN = bool(window.pdTouch())   # a phone / tablet: touch buttons
     if page_branch() != BRANCH and hasattr(pd, "REPO_BRANCH"):
         pd.REPO_BRANCH = page_branch()      # its levels, skins and events too
     pd.run_bg = run_later
