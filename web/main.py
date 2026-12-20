@@ -33,6 +33,7 @@ BUNDLED = os.path.join(HERE, "python_dash.py")
 STORE_PREFIX = "pydash:"            # localStorage keys for saved files
 NOT_SAVED = ("music", "repo_skins", "repo_main_levels", "events.json")   # re-downloaded
 BIGGEST_SAVED = 600 * 1024
+MAX_STEPS = 4                       # most game updates for one drawing (see main)
 
 if BROWSER:
     import platform as _plat               # pygbag's browser bridge
@@ -385,18 +386,52 @@ async def main():
     saver = Saver(pd.DATA_DIR) if BROWSER else None
     keyboard = Keyboard() if BROWSER else None
     last_save_check = last_sync = time.time()
+    # The game moves one step per update at 60 updates a second.  A browser that draws
+    # less often (a slower computer, or a battery saver that limits pages to 30 fps)
+    # gets more than one update per drawing, so the game always runs at the right speed.
+    step = 1.0 / pd.FPS
+    behind, last = 0.0, time.perf_counter()
+    perf = BROWSER and str(window.pdParam("perf")) == "1"     # ?perf=1: timings
+    p_draws = p_updates = 0
+    p_time, p_last = 0.0, time.perf_counter()
     while True:
+        now = time.perf_counter()
+        behind = min(behind + now - last, MAX_STEPS * step)
+        last = now
+        if behind < step * 0.8:             # (a screen faster than 60 Hz: wait a little)
+            await asyncio.sleep(0)
+            continue
         if keyboard:
             keyboard.check(game)
-        game.frame()
-        game.clock.tick(pd.FPS)
+        for e in pygame.event.get():
+            game.handle_event(e)
+        steps = 0
+        while behind >= step * 0.8 and steps < MAX_STEPS:
+            game.update()
+            behind -= step
+            steps += 1
+        behind = max(behind, -step * 0.5)
+        t_draw = time.perf_counter()
+        game.draw()
+        game.clock.tick()                   # (for the Show FPS setting)
         run_one_job()
-        now = time.time()
-        if saver and now - last_save_check > 2:
-            last_save_check = now
+        if perf:
+            p_draws += 1
+            p_updates += steps
+            p_time += time.perf_counter() - t_draw
+            if now - p_last > 3:
+                secs = now - p_last
+                window.console.log("PERF state=%s draws/s=%.0f updates/s=%.0f draw=%.1fms" % (
+                    game.state, p_draws / secs, p_updates / secs,
+                    1000 * p_time / max(1, p_draws)))
+                p_draws = p_updates = 0
+                p_time, p_last = 0.0, now
+        wall = time.time()
+        if saver and wall - last_save_check > 2:
+            last_save_check = wall
             saver.check()
-        if BROWSER and now - last_sync > 30:
-            last_sync = now
+        if BROWSER and wall - last_sync > 30:
+            last_sync = wall
             if pd._sync.pending is not None and pd._sync.token:
                 run_later(pd._sync.send_once)
         await asyncio.sleep(0)
