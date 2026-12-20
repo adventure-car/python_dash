@@ -4664,7 +4664,34 @@ def _shrunk(s, f, draw):
     s.blit(small, small.get_rect(center=(32, 32)))
 
 
+# Every ship carries the player's cube icon on top (set each frame by Game.draw).
+SHIP_RIDER = None
+RIDER_AT = {"jet": (31, 15), "axolotl": (34, 16), "custom": (32, 13)}   # (else 33, 20)
+RIDER_SIZE = 36                  # the 64 px cube sprite is drawn this big on a ship
+
+
+class _AsCube:
+    """A player stand-in drawn as a cube (for the ship's rider)."""
+    mode = "cube"
+
+    def __init__(self, p):
+        self._p = p
+
+    def __getattr__(self, name):
+        return getattr(self._p, name)
+
+
 def make_sprite(p, skin=None):
+    rider = (skin or {}).get("rider", SHIP_RIDER)
+    if p.mode == "ship" and rider:
+        hull = make_sprite(p, dict(skin or SKINS["ship"][0], rider=None, no_cube=True))
+        cube = pygame.transform.smoothscale(make_sprite(_AsCube(p), rider),
+                                            (RIDER_SIZE, RIDER_SIZE))
+        cx, cy = RIDER_AT.get((skin or {}).get("style"), (33, 20))
+        s = pygame.Surface((64, 64), pygame.SRCALPHA)
+        s.blit(cube, (cx - RIDER_SIZE // 2, cy - RIDER_SIZE // 2))
+        s.blit(hull, (0, 0))                       # the hull covers the cube's bottom
+        return s
     if skin and skin["style"] == "custom":           # a player-made pixel skin
         m = p.mode
         if m in CUSTOM_BODY_AT:
@@ -4719,9 +4746,10 @@ def make_sprite(p, skin=None):
     elif m == "ship":
         pygame.draw.polygon(s, k, [(4, 38), (0, 22), (18, 28)])
         pygame.draw.polygon(s, a, [(6, 37), (3, 26), (15, 29)])
-        pygame.draw.rect(s, k, (22, 10, 22, 22))
-        pygame.draw.rect(s, b, (24, 12, 18, 18))
-        pygame.draw.rect(s, k, (34, 17, 4, 6))
+        if not (skin and skin.get("no_cube")):     # (the player's own cube rides instead)
+            pygame.draw.rect(s, k, (22, 10, 22, 22))
+            pygame.draw.rect(s, b, (24, 12, 18, 18))
+            pygame.draw.rect(s, k, (34, 17, 4, 6))
         pygame.draw.polygon(s, k, [(6, 38), (12, 27), (46, 27), (62, 37), (50, 49), (12, 49)])
         pygame.draw.polygon(s, a, [(9, 38), (14, 30), (45, 30), (57, 37), (48, 46), (14, 46)])
 
@@ -11912,6 +11940,8 @@ class Game:
 
     # ---- drawing: gameplay -----------------------------------------------------------
     def draw(self):
+        global SHIP_RIDER
+        SHIP_RIDER = self.skin_for("cube")         # (every ship carries your cube icon)
         st = self.state
         if st != "play":                  # menus are drawn without the level camera
             self.camy, self.view_ceil, self.tints = 0.0, CEIL, {}
