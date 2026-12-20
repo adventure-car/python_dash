@@ -246,6 +246,7 @@ ROWS = (FLOOR - CEIL) // B  # 10 rows in a corridor
 SPEED = 7.0                 # horizontal px per frame (all modes, 1x speed)
 CAM_OFFSET = 260            # player's x position on screen
 STEP_TOL = 7                # px of forgiveness when clipping block corners
+WAVE_ANIM_FRAMES = 30        # the wave animation setting: a turn lasts 0.5 s
 BUFFER_FRAMES = 6           # input buffer for click-style modes
 ORB_RADIUS = 36             # how close you must be to an orb to use it
 DESC_MAX = 80                # longest level description
@@ -3476,6 +3477,9 @@ class Player:
         self.coins = frozenset()     # coins picked up this attempt: {(col, row)}
         self.mini = False            # mini wave
         self.wave_hold = False       # wave control: False = click to switch, True = hold to rise
+        self.wave_t = 0              # wave animation: frames left of a turn (see wave_turn)
+        self.wave_sign = 0           # which way the wave was last moving (+1 down, -1 up)
+        self.wave_from = self.wave_shown = 0.0
         self.trail = deque(maxlen=28)
         self.ceil = CEIL             # y of this level's ceiling (set on respawn)
         self.dash = 0                # frames into a dash-orb dash (0 = not dashing)
@@ -3511,6 +3515,7 @@ class Player:
         self.dash = 0
         self.robot_t = 0
         self.wave_dir = 1
+        self.wave_t = self.wave_sign = 0
         self.trail.clear()
 
     def respawn(self, level, sec):
@@ -3915,10 +3920,36 @@ class Player:
                        PAD_ORB_COLOR["gdashorb" if self.g == -1 else "dashorb"], 2)
         if mode == "wave":
             self.trail.append((self.x, self.y))
+            self.wave_turn(game)
         elif self.trail:
             self.trail.clear()
         if self.buffer > 0:
             self.buffer -= 1
+
+    def wave_turn(self, game):
+        """The wave animation setting: when the wave switches direction (by any control,
+        pad, orb or portal) it turns smoothly and pops a little for WAVE_ANIM_FRAMES."""
+        target = math.degrees(math.atan2(-self.vy, self.speed))
+        sign = (self.vy > 0) - (self.vy < 0)
+        if not getattr(game, "settings", {}).get("wave_anim", True):
+            self.wave_t = 0
+        elif sign and self.wave_sign and sign != self.wave_sign:
+            self.wave_from = self.wave_shown
+            self.wave_t = WAVE_ANIM_FRAMES
+        if sign:
+            self.wave_sign = sign
+        if self.wave_t > 0:
+            self.wave_t -= 1
+            k = 1 - self.wave_t / WAVE_ANIM_FRAMES
+            self.wave_shown = self.wave_from + (target - self.wave_from) * (1 - (1 - k) ** 3)
+        else:
+            self.wave_shown = target
+
+    def zoom(self):
+        """How big the icon is drawn (the wave's little pop while it turns)."""
+        if self.mode == "wave" and self.wave_t > 0:
+            return 1 + 0.25 * math.sin(math.pi * (1 - self.wave_t / WAVE_ANIM_FRAMES))
+        return 1.0
 
     def angle(self):
         m = self.mode
@@ -3931,6 +3962,8 @@ class Player:
         if m == "swing":
             return max(-20, min(20, -self.vy * 2.0))
         if m == "wave":
+            if self.wave_t > 0:
+                return self.wave_shown
             return math.degrees(math.atan2(-self.vy, self.speed))
         return 0.0
 
@@ -8237,6 +8270,8 @@ SETTING_INFO = [
                                                 "this account (nothing is lost)"),
     ("default_practice", "Default game mode", "Mode a level starts in (P still switches it)"),
     ("wave_hold", "Wave controls", "CLICK: each click switches direction   HOLD: hold to go up"),
+    ("wave_anim", "Wave animation", "The wave turns smoothly for a moment (0.5 s) when it "
+                                    "switches direction"),
     ("music", "Music", "Play the songs attached to levels"),
     ("noclip", "Noclip", "Pass through everything and never die"),
     ("warp", "Level warping", "Number keys 1-9 jump to checkpoints (1 = the second one; "
@@ -8246,6 +8281,7 @@ SETTING_INFO = [
     ("fullscreen", "Fullscreen", "F11, Alt+Enter or Ctrl/Cmd+F from anywhere"),
 ]
 SETTING_DEFAULTS = {"accounts_folder": "", "default_practice": False, "wave_hold": False,
+                    "wave_anim": True,
                     "music": True, "noclip": False, "warp": False, "hitboxes": False,
                     "fps": False, "fullscreen": False}
 USERNAME_MAX = 20
@@ -12056,9 +12092,9 @@ class Game:
                         spr = pygame.transform.rotozoom(spr, 0, 0.7)
                     if pl.mode in FLIPPABLE and pl.g == -1:
                         spr = pygame.transform.flip(spr, False, True)
-                    ang = pl.angle()
-                    if abs(ang) > 0.01:
-                        spr = pygame.transform.rotozoom(spr, ang, 1.0)
+                    ang, zm = pl.angle(), pl.zoom()
+                    if abs(ang) > 0.01 or zm != 1.0:
+                        spr = pygame.transform.rotozoom(spr, ang, zm)
                     s.blit(spr, spr.get_rect(center=(int(pl.x - cam), int(pl.y + camy))))
                     if self.show_hitboxes:
                         self.hitbox_queue.append(((0, 255, 0), "rect",
@@ -14286,7 +14322,8 @@ class Game:
                 spr = make_sprite(pl, self.skin_for(pl.mode))
                 if pl.mode in FLIPPABLE and pl.g == -1:
                     spr = pygame.transform.flip(spr, False, True)
-                spr = pygame.transform.rotozoom(spr, pl.angle(), z * (0.7 if pl.mini else 1))
+                spr = pygame.transform.rotozoom(spr, pl.angle(),
+                                                z * pl.zoom() * (0.7 if pl.mini else 1))
                 s.blit(spr, spr.get_rect(center=pt(pl.x, pl.y)))
                 if self.show_hitboxes:
                     r = pl.rect()
