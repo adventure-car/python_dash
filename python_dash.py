@@ -4666,7 +4666,7 @@ def _shrunk(s, f, draw):
 
 # Every ship carries the player's cube icon on top (set each frame by Game.draw).
 SHIP_RIDER = None
-RIDER_AT = {"jet": (31, 15), "axolotl": (34, 16), "custom": (32, 13)}   # (else 33, 20)
+RIDER_AT = {"jet": (31, 15), "axolotl": (19, 20), "custom": (32, 13)}   # (else 33, 20)
 RIDER_SIZE = 36                  # the 64 px cube sprite is drawn this big on a ship
 
 
