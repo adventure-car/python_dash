@@ -8264,6 +8264,30 @@ FS_BUTTON = pygame.Rect(W - 46, 5, 40, 30)      # fullscreen button (menus + edi
 PAUSE_BUTTON = pygame.Rect(12, 44, 30, 28)      # pause button while playing
 
 
+class CachedFont:
+    """A pygame font that remembers what it has drawn: most text on screen is the same
+    every frame, and drawing letters is slow (very slow in the web version)."""
+
+    def __init__(self, size):
+        self._font = pygame.font.Font(None, size)
+        self._done = {}
+
+    def render(self, text, antialias, color, background=None):
+        key = (text, antialias, tuple(color) if not isinstance(color, str) else color,
+               None if background is None else tuple(background))
+        surf = self._done.get(key)
+        if surf is None:
+            if len(self._done) > 800:              # (changing text: start over now and then)
+                self._done.clear()
+            surf = (self._font.render(text, antialias, color) if background is None
+                    else self._font.render(text, antialias, color, background))
+            self._done[key] = surf
+        return surf
+
+    def __getattr__(self, name):                   # size(), get_height(), ...
+        return getattr(self._font, name)
+
+
 def make_display(fullscreen):
     """Window drawn at a fixed 960x540 and scaled (letterboxed) to the window or
     screen; pygame.SCALED also translates mouse positions for us."""
@@ -8328,13 +8352,13 @@ class Game:
         self.clock = pygame.time.Clock()
         self.touch_seen = False      # played by touch (a phone) ...
         self.keys_seen = False       # ... or with a keyboard
-        self.font = pygame.font.Font(None, 26)
-        self.small = pygame.font.Font(None, 22)
-        self.tiny = pygame.font.Font(None, 19)
-        self.micro = pygame.font.Font(None, 17)
-        self.mid = pygame.font.Font(None, 38)
-        self.big = pygame.font.Font(None, 84)
-        self.huge = pygame.font.Font(None, 150)
+        self.font = CachedFont(26)
+        self.small = CachedFont(22)
+        self.tiny = CachedFont(19)
+        self.micro = CachedFont(17)
+        self.mid = CachedFont(38)
+        self.big = CachedFont(84)
+        self.huge = CachedFont(150)
         self.save = load_save()
         self.state = "home"
         self.sel = 0
@@ -11614,14 +11638,16 @@ class Game:
         return tuple(int(v) for v in c)
 
     def draw_menu_bg(self):
-        s = self.screen
-        s.fill((10, 12, 30))
-        off = (self.menu_t * 1.5) % 80
-        for i in range(-1, W // 80 + 2):
-            x = int(i * 80 - off)
-            pygame.draw.line(s, (20, 24, 52), (x, 0), (x, H), 1)
-        for y in range(0, H, 80):
-            pygame.draw.line(s, (20, 24, 52), (0, y), (W, y), 1)
+        grid = getattr(self, "_menu_grid", None)
+        if grid is None:                       # drawn once, then just moved each frame
+            grid = self._menu_grid = pygame.Surface((W + 160, H))
+            grid.fill((10, 12, 30))
+            for x in range(0, W + 160, 80):
+                pygame.draw.line(grid, (20, 24, 52), (x, 0), (x, H), 1)
+            for y in range(0, H, 80):
+                pygame.draw.line(grid, (20, 24, 52), (0, y), (W + 160, y), 1)
+        off = int((self.menu_t * 1.5) % 80)
+        self.screen.blit(grid, (-80 - off, 0))
 
     def portal_icon(self, mode):
         """The game mode's look (with your skin), small enough to sit in a portal."""
