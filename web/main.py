@@ -114,6 +114,43 @@ window.pdHttps = function () { return location.protocol === 'https:' ? 1 : 0; };
   };
   window.pdTakeTyped = function () { var t = window.pdTyped; window.pdTyped = ''; return t; };
 })();
+// Fit the game to the screen: as big as it can be while keeping its shape, centred,
+// black around it, no scrolling.  Re-done when the window turns or resizes (or a
+// phone's keyboard opens).
+(function () {
+  var st = document.createElement('style');
+  st.textContent = 'html,body{margin:0!important;padding:0!important;overflow:hidden!important;' +
+    'width:100%;height:100%;background:#000!important;touch-action:none}' +
+    '#canvas{position:fixed!important;margin:0!important}' +
+    '#pdTurn{position:fixed;left:0;right:0;bottom:8px;text-align:center;color:#9aa;' +
+    'font:15px sans-serif;pointer-events:none;z-index:10;display:none}';
+  document.head.appendChild(st);
+  var turn = document.createElement('div');
+  turn.id = 'pdTurn';
+  turn.textContent = 'Turn your phone sideways for a bigger game';
+  document.body.appendChild(turn);
+  function fit() {
+    var c = document.getElementById('canvas');
+    if (!c) return;
+    var vv = window.visualViewport;
+    var w = vv ? vv.width : window.innerWidth, h = vv ? vv.height : window.innerHeight;
+    var k = Math.min(w / 960, h / 540);
+    var cw = Math.floor(960 * k), ch = Math.floor(540 * k);
+    c.style.width = cw + 'px';
+    c.style.height = ch + 'px';
+    c.style.left = Math.floor((w - cw) / 2) + 'px';
+    c.style.top = Math.floor((h - ch) / 2) + 'px';
+    c.style.right = 'auto';
+    c.style.bottom = 'auto';
+    turn.style.display = (navigator.maxTouchPoints > 0 && h > w) ? 'block' : 'none';
+  }
+  window.pdFit = fit;
+  window.addEventListener('resize', fit);
+  if (window.visualViewport) window.visualViewport.addEventListener('resize', fit);
+  window.addEventListener('orientationchange', function () { setTimeout(fit, 300); });
+  setInterval(fit, 500);          // (the page's own resizing can run after ours)
+  fit();
+})();
 window.pdTouch = function () {
   try { return (navigator.maxTouchPoints > 0 && matchMedia('(pointer: coarse)').matches) ? 1 : 0; }
   catch (e) { return 0; } };
@@ -324,7 +361,9 @@ def adapt_for_browser(pd):
     def web_display(fullscreen):
         # the page keeps its one canvas: making a new (fullscreen) one turns it black.
         # The browser's own fullscreen (F11, or the page's button) works instead.
-        return pygame.display.get_surface() or make_display(False)
+        # A plain 960x540 window (no SCALED): the page stretches it to fit the screen.
+        # (SCALED would draw it at whole-number sizes only, with black borders.)
+        return pygame.display.get_surface() or pygame.display.set_mode((pd.W, pd.H))
     pd.make_display = web_display
 
     game_cls = pd.Game

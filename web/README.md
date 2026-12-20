@@ -45,6 +45,9 @@ python3 web/make_single_html.py
 - **Accounts** need the server at an `https://` address (a page on https can't reach
   `http://`).  Set `WEB_SERVER_URL` in `main.py`, or add `?server=https://...` to the
   page's address.  The server already allows requests from the web page.
+- **Screen size:** the game fills as much of the window as it can while keeping its
+  shape, centred on black, and refits when the window or phone turns.  On a phone held
+  upright it says to turn the phone sideways for a bigger game.
 - **Phones:** while the game waits for typing (signing in, naming a level, searching)
   the phone's on-screen keyboard opens - tap the screen if it hasn't.  The pause menu
   gets a PRACTICE MODE button when there's no keyboard.
