@@ -1,0 +1,431 @@
+<html lang="en-us"><script src="https://pygame-web.github.io/cdn/0.9.3/pythons.js" type=module id="site" data-python="python3.12" data-LINES=42 data-COLUMNS=132 data-os="vtx,snd,gui" async defer>#<!--
+
+print("""
+Loading Python Dash
+    Pygbag Version : 0.9.3
+    Template Version : 0.9.3
+    Python  : 3.12
+    CDN URL : https://pygame-web.github.io/cdn/0.9.3/
+    Screen  : 1280x720
+    Title   : Python Dash
+    Folder  : web
+    Authors : pgw
+    SPDX-License-Identifier: cookiecutter.spdx
+
+""")
+
+import sys
+import asyncio
+import platform
+import json
+from pathlib import Path
+
+# do not rename
+async def custom_site():
+    import embed
+    platform.document.body.style.background = "#7f7f7f"
+
+    platform.window.transfer.hidden = true
+    platform.window.canvas.style.visibility = "visible"
+
+
+    bundle = "web"
+
+    # the C or js loader could do that but be explicit.
+    appdir = Path(f"/data/data/{bundle}") # /data/data/web
+    appdir.mkdir()
+
+
+    # (single-file page: the loader is inside this file, nothing to unpack)
+    import base64
+    (appdir / "assets").mkdir(parents=True, exist_ok=True)
+    (appdir / "assets" / "main.py").write_bytes(base64.b64decode(
+        "IyBQeXRob24gRGFzaCBpbiBhIHdlYiBicm93c2VyIChidWlsdCB3aXRoIHB5Z2JhZyAtIHNlZSB3ZWIvUkVBRE1FLm1kKS4KIwojIEV2ZXJ5IHRpbWUgdGhlIHBhZ2UgbG9hZHMsIHRoaXMgZG93bmxvYWRzIHRoZSBuZXdlc3QgcHl0aG9uX2Rhc2gucHkgZnJvbSB0aGUgR2l0SHViCiMgcmVwbyBhbmQgcnVucyBpdCwgc28gcmVmcmVzaGluZyB0aGUgcGFnZSBhbHdheXMgZ2l2ZXMgdGhlIGxhdGVzdCB2ZXJzaW9uIG9mIHRoZSBnYW1lLgojIElmIEdpdEh1YiBjYW4ndCBiZSByZWFjaGVkIGl0IHJ1bnMgdGhlIGNvcHkgdGhhdCB3YXMgYnVuZGxlZCB3aGVuIHRoZSBwYWdlIHdhcyBidWlsdC4KIwojIFRoZSBnYW1lIGl0c2VsZiBpcyB0aGUgbm9ybWFsIGRlc2t0b3AgcHl0aG9uX2Rhc2gucHk7IG9ubHkgYSBmZXcgdGhpbmdzIGFyZSBzd2FwcGVkCiMgZm9yIGJyb3dzZXIgdmVyc2lvbnMgaGVyZTogd2ViIHJlcXVlc3RzLCBiYWNrZ3JvdW5kIHdvcmsgKGJyb3dzZXJzIGhhdmUgbm8gdGhyZWFkcyksCiMgc2F2aW5nIChrZXB0IGluIHRoZSBicm93c2VyJ3Mgc3RvcmFnZSkgYW5kIG9wZW5pbmcgZm9sZGVycy4KCmltcG9ydCBhc3luY2lvCmltcG9ydCBiYXNlNjQKaW1wb3J0IGpzb24KaW1wb3J0IG9zCmltcG9ydCBzeXMKaW1wb3J0IHRpbWUKaW1wb3J0IHR5cGVzCmZyb20gY29sbGVjdGlvbnMgaW1wb3J0IGRlcXVlCgppbXBvcnQgcHlnYW1lCgpSRVBPID0gImFkdmVudHVyZS1jYXIvcHl0aG9uX2Rhc2giCkJSQU5DSCA9ICJtYWluIgojIFRoZSBhY2NvdW50IHNlcnZlciBmb3IgdGhlIHdlYiB2ZXJzaW9uLiAgQSBwYWdlIG9uIGh0dHBzOi8vIGNhbiBvbmx5IHJlYWNoIGFuIGh0dHBzOi8vCiMgc2VydmVyIChmb3IgZXhhbXBsZSBhIENsb3VkZmxhcmUgVHVubmVsIGFkZHJlc3MgbGlrZSBodHRwczovL3B5dGhvbi1kYXNoLm5ldC9zZXJ2ZXIpLgojIExlYXZlIGl0ICIiIHRvIHVzZSB0aGUgZ2FtZSdzIG93biBTRVJWRVJfVVJMIHdoZW4gdGhhdCBpcyBodHRwcy4gID9zZXJ2ZXI9PGFkZHJlc3M+IGluCiMgdGhlIHBhZ2UncyBhZGRyZXNzIG92ZXJyaWRlcyBpdC4KV0VCX1NFUlZFUl9VUkwgPSAiIgoKQlJPV1NFUiA9IHN5cy5wbGF0Zm9ybSA9PSAiZW1zY3JpcHRlbiIKSEVSRSA9IG9zLnBhdGguZGlybmFtZShvcy5wYXRoLmFic3BhdGgoX19maWxlX18pKQpCVU5ETEVEID0gb3MucGF0aC5qb2luKEhFUkUsICJweXRob25fZGFzaC5weSIpClNUT1JFX1BSRUZJWCA9ICJweWRhc2g6IiAgICAgICAgICAgICMgbG9jYWxTdG9yYWdlIGtleXMgZm9yIHNhdmVkIGZpbGVzCk5PVF9TQVZFRCA9ICgibXVzaWMiLCAicmVwb19za2lucyIsICJyZXBvX21haW5fbGV2ZWxzIiwgImV2ZW50cy5qc29uIikgICAjIHJlLWRvd25sb2FkZWQKQklHR0VTVF9TQVZFRCA9IDYwMCAqIDEwMjQKCmlmIEJST1dTRVI6CiAgICBpbXBvcnQgcGxhdGZvcm0gYXMgX3BsYXQgICAgICAgICAgICAgICAjIHB5Z2JhZydzIGJyb3dzZXIgYnJpZGdlCiAgICB3aW5kb3cgPSBfcGxhdC53aW5kb3cKICAgIHdpbmRvdy5ldmFsKHIiIiIKd2luZG93LnBkWGhyID0gZnVuY3Rpb24gKG1ldGhvZCwgdXJsLCBiNjQsIGhlYWRlcnNKc29uKSB7CiAgdmFyIHggPSBuZXcgWE1MSHR0cFJlcXVlc3QoKTsKICB0cnkgewogICAgeC5vcGVuKG1ldGhvZCwgdXJsLCBmYWxzZSk7CiAgICB4Lm92ZXJyaWRlTWltZVR5cGUoJ3RleHQvcGxhaW47IGNoYXJzZXQ9eC11c2VyLWRlZmluZWQnKTsKICAgIHZhciBoID0gSlNPTi5wYXJzZShoZWFkZXJzSnNvbiB8fCAne30nKTsKICAgIGZvciAodmFyIGsgaW4gaCkgeyB0cnkgeyB4LnNldFJlcXVlc3RIZWFkZXIoaywgaFtrXSk7IH0gY2F0Y2ggKGUpIHt9IH0KICAgIHZhciBib2R5ID0gbnVsbDsKICAgIGlmIChiNjQpIHsKICAgICAgdmFyIHMgPSBhdG9iKGI2NCksIGEgPSBuZXcgVWludDhBcnJheShzLmxlbmd0aCk7CiAgICAgIGZvciAodmFyIGkgPSAwOyBpIDwgcy5sZW5ndGg7IGkrKykgYVtpXSA9IHMuY2hhckNvZGVBdChpKTsKICAgICAgYm9keSA9IGE7CiAgICB9CiAgICB4LnNlbmQoYm9keSk7CiAgICB2YXIgdCA9IHgucmVzcG9uc2VUZXh0IHx8ICcnLCBwYXJ0cyA9IFtdOwogICAgZm9yICh2YXIgaSA9IDA7IGkgPCB0Lmxlbmd0aDsgaSArPSAzMjc2OCkgewogICAgICB2YXIgc3ViID0gdC5zdWJzdHJpbmcoaSwgaSArIDMyNzY4KSwgYXJyID0gbmV3IEFycmF5KHN1Yi5sZW5ndGgpOwogICAgICBmb3IgKHZhciBqID0gMDsgaiA8IHN1Yi5sZW5ndGg7IGorKykgYXJyW2pdID0gU3RyaW5nLmZyb21DaGFyQ29kZShzdWIuY2hhckNvZGVBdChqKSAmIDI1NSk7CiAgICAgIHBhcnRzLnB1c2goYXJyLmpvaW4oJycpKTsKICAgIH0KICAgIHJldHVybiB4LnN0YXR1cyArICcgJyArIGJ0b2EocGFydHMuam9pbignJykpOwogIH0gY2F0Y2ggKGUpIHsgcmV0dXJuICcwICc7IH0KfTsKd2luZG93LnBkR2V0ID0gZnVuY3Rpb24gKGspIHsgdHJ5IHsgcmV0dXJuIGxvY2FsU3RvcmFnZS5nZXRJdGVtKGspIHx8ICcnOyB9IGNhdGNoIChlKSB7IHJldHVybiAnJzsgfSB9Owp3aW5kb3cucGRTZXQgPSBmdW5jdGlvbiAoaywgdikgeyB0cnkgeyBsb2NhbFN0b3JhZ2Uuc2V0SXRlbShrLCB2KTsgcmV0dXJuIDE7IH0gY2F0Y2ggKGUpIHsgcmV0dXJuIDA7IH0gfTsKd2luZG93LnBkRGVsID0gZnVuY3Rpb24gKGspIHsgdHJ5IHsgbG9jYWxTdG9yYWdlLnJlbW92ZUl0ZW0oayk7IH0gY2F0Y2ggKGUpIHt9IH07CndpbmRvdy5wZEtleXMgPSBmdW5jdGlvbiAocCkgewogIHZhciBvdXQgPSBbXTsKICB0cnkgeyBmb3IgKHZhciBpID0gMDsgaSA8IGxvY2FsU3RvcmFnZS5sZW5ndGg7IGkrKykgeyB2YXIgayA9IGxvY2FsU3RvcmFnZS5rZXkoaSk7CiAgICAgICAgaWYgKGsuaW5kZXhPZihwKSA9PT0gMCkgb3V0LnB1c2goayk7IH0gfSBjYXRjaCAoZSkge30KICByZXR1cm4gSlNPTi5zdHJpbmdpZnkob3V0KTsKfTsKd2luZG93LnBkUGFyYW0gPSBmdW5jdGlvbiAobikgeyB0cnkgeyByZXR1cm4gbmV3IFVSTFNlYXJjaFBhcmFtcyhsb2NhdGlvbi5zZWFyY2gpLmdldChuKSB8fCAnJzsgfQogICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIGNhdGNoIChlKSB7IHJldHVybiAnJzsgfSB9Owp3aW5kb3cucGRIdHRwcyA9IGZ1bmN0aW9uICgpIHsgcmV0dXJuIGxvY2F0aW9uLnByb3RvY29sID09PSAnaHR0cHM6JyA/IDEgOiAwOyB9OwovLyBUaGUgcGhvbmUncyBvbi1zY3JlZW4ga2V5Ym9hcmQ6IGEgaGlkZGVuIHRleHQgYm94IGlzIGZvY3VzZWQgd2hpbGUgdGhlIGdhbWUgd2FudHMKLy8gdHlwaW5nIChhbmQgb24gYW55IHRhcCB0aGVuIC0gcGhvbmVzIG9ubHkgb3BlbiB0aGVpciBrZXlib2FyZCBmcm9tIGEgdGFwKS4gIExldHRlcnMKLy8gZnJvbSBhIHJlYWwga2V5Ym9hcmQgcmVhY2ggdGhlIGdhbWUgZGlyZWN0bHk7IHRoZSBvbmVzIG9ubHkgYW4gb24tc2NyZWVuIGtleWJvYXJkCi8vIHNlbmRzIChBbmRyb2lkJ3MpIGFyZSBxdWV1ZWQgaGVyZSBmb3IgdGhlIGdhbWUgdG8gY29sbGVjdCBlYWNoIGZyYW1lLgooZnVuY3Rpb24gKCkgewogIHZhciBib3ggPSBkb2N1bWVudC5jcmVhdGVFbGVtZW50KCdpbnB1dCcpOwogIGJveC5pZCA9ICdwZFR5cGluZyc7CiAgYm94LnR5cGUgPSAndGV4dCc7CiAgYm94LnNldEF0dHJpYnV0ZSgnYXV0b2NvbXBsZXRlJywgJ29mZicpOwogIGJveC5zZXRBdHRyaWJ1dGUoJ2F1dG9jb3JyZWN0JywgJ29mZicpOwogIGJveC5zZXRBdHRyaWJ1dGUoJ2F1dG9jYXBpdGFsaXplJywgJ29mZicpOwogIGJveC5zZXRBdHRyaWJ1dGUoJ3NwZWxsY2hlY2snLCAnZmFsc2UnKTsKICBib3guc3R5bGUuY3NzVGV4dCA9ICdwb3NpdGlvbjpmaXhlZDtsZWZ0OjA7Ym90dG9tOjA7d2lkdGg6MXB4O2hlaWdodDoxcHg7b3BhY2l0eTowOycgKwogICAgICAgICAgICAgICAgICAgICAgJ2ZvbnQtc2l6ZToxNnB4O2JvcmRlcjowO3BhZGRpbmc6MDt6LWluZGV4Oi0xJzsKICBib3gudmFsdWUgPSAnICc7CiAgZG9jdW1lbnQuYm9keS5hcHBlbmRDaGlsZChib3gpOwogIHdpbmRvdy5wZFR5cGVkID0gJyc7CiAgd2luZG93LnBkV2FudFRleHQgPSAwOwogIHZhciByZWFsS2V5ID0gZmFsc2U7CiAgYm94LmFkZEV2ZW50TGlzdGVuZXIoJ2tleWRvd24nLCBmdW5jdGlvbiAoZSkgewogICAgcmVhbEtleSA9IGUua2V5Q29kZSAhPT0gMjI5ICYmIGUua2V5ICE9PSAnVW5pZGVudGlmaWVkJzsKICB9KTsKICBib3guYWRkRXZlbnRMaXN0ZW5lcignaW5wdXQnLCBmdW5jdGlvbiAoZSkgewogICAgaWYgKCFyZWFsS2V5KSB7CiAgICAgIGlmIChlLmlucHV0VHlwZSA9PT0gJ2RlbGV0ZUNvbnRlbnRCYWNrd2FyZCcpIHdpbmRvdy5wZFR5cGVkICs9ICdcYic7CiAgICAgIGVsc2UgaWYgKGUuaW5wdXRUeXBlID09PSAnaW5zZXJ0TGluZUJyZWFrJykgd2luZG93LnBkVHlwZWQgKz0gJ1xuJzsKICAgICAgZWxzZSBpZiAoZS5kYXRhKSB3aW5kb3cucGRUeXBlZCArPSBlLmRhdGE7CiAgICAgIGVsc2UgaWYgKGJveC52YWx1ZS5sZW5ndGggPiAxKSB3aW5kb3cucGRUeXBlZCArPSBib3gudmFsdWUuc2xpY2UoMSk7CiAgICB9CiAgICByZWFsS2V5ID0gZmFsc2U7CiAgICBib3gudmFsdWUgPSAnICc7CiAgfSk7CiAgZnVuY3Rpb24gdGFwcGVkKCkgeyBpZiAod2luZG93LnBkV2FudFRleHQpIHsgYm94LmZvY3VzKCk7IH0gfQogIGRvY3VtZW50LmFkZEV2ZW50TGlzdGVuZXIoJ3RvdWNoZW5kJywgdGFwcGVkLCB0cnVlKTsKICBkb2N1bWVudC5hZGRFdmVudExpc3RlbmVyKCdtb3VzZXVwJywgdGFwcGVkLCB0cnVlKTsKICB3aW5kb3cucGRUZXh0TW9kZSA9IGZ1bmN0aW9uIChvbikgewogICAgd2luZG93LnBkV2FudFRleHQgPSBvbiA/IDEgOiAwOwogICAgdHJ5IHsgaWYgKG9uKSB7IGJveC52YWx1ZSA9ICcgJzsgYm94LmZvY3VzKCk7IH0gZWxzZSB7IGJveC5ibHVyKCk7IH0gfSBjYXRjaCAoZSkge30KICB9OwogIHdpbmRvdy5wZFRha2VUeXBlZCA9IGZ1bmN0aW9uICgpIHsgdmFyIHQgPSB3aW5kb3cucGRUeXBlZDsgd2luZG93LnBkVHlwZWQgPSAnJzsgcmV0dXJuIHQ7IH07Cn0pKCk7CndpbmRvdy5wZFRvdWNoID0gZnVuY3Rpb24gKCkgewogIHRyeSB7IHJldHVybiAobmF2aWdhdG9yLm1heFRvdWNoUG9pbnRzID4gMCAmJiBtYXRjaE1lZGlhKCcocG9pbnRlcjogY29hcnNlKScpLm1hdGNoZXMpID8gMSA6IDA7IH0KICBjYXRjaCAoZSkgeyByZXR1cm4gMDsgfSB9OwoiIiIpCgoKIyAtLS0tIHdlYiByZXF1ZXN0cyAtLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tCkZPUkJJRERFTiA9IHsidXNlci1hZ2VudCIsICJjb250ZW50LWxlbmd0aCIsICJob3N0IiwgImNvbm5lY3Rpb24ifQoKCmRlZiBicm93c2VyX3JlcXVlc3QobWV0aG9kLCB1cmwsIGRhdGE9Tm9uZSwgaGVhZGVycz1Ob25lLCB0aW1lb3V0PTE1KToKICAgICIiIlRoZSBnYW1lJ3MgbmV0X3JlcXVlc3QsIGRvbmUgd2l0aCB0aGUgYnJvd3NlcidzIFhNTEh0dHBSZXF1ZXN0LiIiIgogICAgaCA9IHtrOiB2IGZvciBrLCB2IGluIChoZWFkZXJzIG9yIHt9KS5pdGVtcygpIGlmIGsubG93ZXIoKSBub3QgaW4gRk9SQklEREVOfQogICAgcmVwbHkgPSBzdHIod2luZG93LnBkWGhyKG1ldGhvZCwgdXJsLCBiYXNlNjQuYjY0ZW5jb2RlKGRhdGEpLmRlY29kZSgiYXNjaWkiKQogICAgICAgICAgICAgICAgICAgICAgICAgICAgIGlmIGRhdGEgZWxzZSAiIiwganNvbi5kdW1wcyhoKSkpCiAgICBzdGF0dXMsIF8sIGJvZHkgPSByZXBseS5wYXJ0aXRpb24oIiAiKQogICAgc3RhdHVzID0gaW50KHN0YXR1cyBvciAwKQogICAgaWYgc3RhdHVzID09IDA6CiAgICAgICAgcmFpc2UgT1NFcnJvcigiQ291bGRuJ3QgY29ubmVjdCB0byAiICsgdXJsKQogICAgcmV0dXJuIHN0YXR1cywgYmFzZTY0LmI2NGRlY29kZShib2R5KSBpZiBib2R5IGVsc2UgYiIiCgoKZGVmIGZldGNoX3RleHQodXJsKToKICAgIGlmIEJST1dTRVI6CiAgICAgICAgc3RhdHVzLCBib2R5ID0gYnJvd3Nlcl9yZXF1ZXN0KCJHRVQiLCB1cmwpCiAgICBlbHNlOgogICAgICAgIGltcG9ydCB1cmxsaWIucmVxdWVzdAogICAgICAgIHdpdGggdXJsbGliLnJlcXVlc3QudXJsb3Blbih1cmwsIHRpbWVvdXQ9MTUpIGFzIHI6CiAgICAgICAgICAgIHN0YXR1cywgYm9keSA9IHIuc3RhdHVzLCByLnJlYWQoKQogICAgaWYgc3RhdHVzICE9IDIwMDoKICAgICAgICByYWlzZSBPU0Vycm9yKCJIVFRQICVkIiAlIHN0YXR1cykKICAgIHJldHVybiBib2R5LmRlY29kZSgidXRmLTgiKQoKCiMgLS0tLSBiYWNrZ3JvdW5kIHdvcms6IGJyb3dzZXJzIGhhdmUgbm8gdGhyZWFkcywgc28gaXQgcnVucyBiZXR3ZWVuIGZyYW1lcyAtLS0tLS0tLS0tLS0KX2pvYnMgPSBkZXF1ZSgpCgoKZGVmIHJ1bl9sYXRlcih0YXJnZXQsICphcmdzKToKICAgIF9qb2JzLmFwcGVuZCgodGFyZ2V0LCBhcmdzKSkKCgpkZWYgcnVuX29uZV9qb2IoKToKICAgIGlmIF9qb2JzOgogICAgICAgIHRhcmdldCwgYXJncyA9IF9qb2JzLnBvcGxlZnQoKQogICAgICAgIHRyeToKICAgICAgICAgICAgdGFyZ2V0KCphcmdzKQogICAgICAgIGV4Y2VwdCBFeGNlcHRpb24gYXMgZXg6CiAgICAgICAgICAgIHByaW50KCJiYWNrZ3JvdW5kIGpvYiBmYWlsZWQ6IiwgZXgpCgoKIyAtLS0tIHRoZSBvbi1zY3JlZW4ga2V5Ym9hcmQgLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLQpTUEVDSUFMX0tFWVMgPSB7IlxiIjogcHlnYW1lLktfQkFDS1NQQUNFLCAiXG4iOiBweWdhbWUuS19SRVRVUk59CgoKZGVmIHdhbnRzX3RleHQoZ2FtZSk6CiAgICAiIiJJcyB0aGUgZ2FtZSB3YWl0aW5nIGZvciB0eXBpbmcgKGEgbmFtZSwgYSBwYXNzd29yZCwgYSBzZWFyY2guLi4pPyIiIgogICAgaWYgaGFzYXR0cihnYW1lLCAidGV4dF9lbnRyeV9hY3RpdmUiKToKICAgICAgICByZXR1cm4gYm9vbChnYW1lLnRleHRfZW50cnlfYWN0aXZlKCkpCiAgICByZXR1cm4gZ2FtZS5zdGF0ZSBpbiAoImFjY291bnQiLCAib2xmb3JtIiwgIm1haW5zZXR1cCIpICAgICAgIyAob2xkZXIgZ2FtZSBmaWxlcykKCgpjbGFzcyBLZXlib2FyZDoKICAgIGRlZiBfX2luaXRfXyhzZWxmKToKICAgICAgICBzZWxmLm9uID0gRmFsc2UKCiAgICBkZWYgY2hlY2soc2VsZiwgZ2FtZSk6CiAgICAgICAgd2FudCA9IHdhbnRzX3RleHQoZ2FtZSkKICAgICAgICBpZiB3YW50ICE9IHNlbGYub246CiAgICAgICAgICAgIHNlbGYub24gPSB3YW50CiAgICAgICAgICAgIHdpbmRvdy5wZFRleHRNb2RlKDEgaWYgd2FudCBlbHNlIDApCiAgICAgICAgZm9yIGNoIGluIHN0cih3aW5kb3cucGRUYWtlVHlwZWQoKSk6CiAgICAgICAgICAgIGtleSA9IFNQRUNJQUxfS0VZUy5nZXQoY2gsIG9yZChjaC5sb3dlcigpKSBpZiBjaC5pc2FzY2lpKCkgZWxzZSAwKQogICAgICAgICAgICB0ZXh0ID0gIiIgaWYgY2ggaW4gU1BFQ0lBTF9LRVlTIGVsc2UgY2gKICAgICAgICAgICAgZm9yIGtpbmQgaW4gKHB5Z2FtZS5LRVlET1dOLCBweWdhbWUuS0VZVVApOgogICAgICAgICAgICAgICAgcHlnYW1lLmV2ZW50LnBvc3QocHlnYW1lLmV2ZW50LkV2ZW50KGtpbmQsIGtleT1rZXksIHVuaWNvZGU9dGV4dCwgbW9kPTAsCiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgc2NhbmNvZGU9MCwgdmlydHVhbD1UcnVlKSkKCgojIC0tLS0gc2F2ZXM6IHRoZSBnYW1lJ3MgZGF0YSBmb2xkZXIgaXMgY29waWVkIHRvIHRoZSBicm93c2VyJ3Mgc3RvcmFnZSAtLS0tLS0tLS0tLS0tLS0tCmRlZiBzYXZlZF9maWxlcyhkYXRhX2Rpcik6CiAgICBvdXQgPSB7fQogICAgZm9yIHJvb3QsIGRpcnMsIGZpbGVzIGluIG9zLndhbGsoZGF0YV9kaXIpOgogICAgICAgIHJlbF9yb290ID0gb3MucGF0aC5yZWxwYXRoKHJvb3QsIGRhdGFfZGlyKQogICAgICAgIGlmIHJlbF9yb290LnNwbGl0KG9zLnNlcClbMF0gaW4gTk9UX1NBVkVEOgogICAgICAgICAgICBjb250aW51ZQogICAgICAgIGZvciBmbiBpbiBmaWxlczoKICAgICAgICAgICAgcmVsID0gb3MucGF0aC5ub3JtcGF0aChvcy5wYXRoLmpvaW4ocmVsX3Jvb3QsIGZuKSkKICAgICAgICAgICAgaWYgcmVsIGluIE5PVF9TQVZFRDoKICAgICAgICAgICAgICAgIGNvbnRpbnVlCiAgICAgICAgICAgIHAgPSBvcy5wYXRoLmpvaW4ocm9vdCwgZm4pCiAgICAgICAgICAgIHRyeToKICAgICAgICAgICAgICAgIHN0ID0gb3Muc3RhdChwKQogICAgICAgICAgICBleGNlcHQgT1NFcnJvcjoKICAgICAgICAgICAgICAgIGNvbnRpbnVlCiAgICAgICAgICAgIGlmIHN0LnN0X3NpemUgPD0gQklHR0VTVF9TQVZFRDoKICAgICAgICAgICAgICAgIG91dFtyZWxdID0gKHN0LnN0X210aW1lLCBzdC5zdF9zaXplKQogICAgcmV0dXJuIG91dAoKCmRlZiByZXN0b3JlX2ZpbGVzKGRhdGFfZGlyKToKICAgIGZvciBrZXkgaW4ganNvbi5sb2FkcyhzdHIod2luZG93LnBkS2V5cyhTVE9SRV9QUkVGSVgpKSk6CiAgICAgICAgcmVsID0ga2V5W2xlbihTVE9SRV9QUkVGSVgpOl0KICAgICAgICBpZiAiLi4iIGluIHJlbC5zcGxpdCgiLyIpOgogICAgICAgICAgICBjb250aW51ZQogICAgICAgIHAgPSBvcy5wYXRoLmpvaW4oZGF0YV9kaXIsIHJlbCkKICAgICAgICB0cnk6CiAgICAgICAgICAgIG9zLm1ha2VkaXJzKG9zLnBhdGguZGlybmFtZShwKSwgZXhpc3Rfb2s9VHJ1ZSkKICAgICAgICAgICAgd2l0aCBvcGVuKHAsICJ3YiIpIGFzIGY6CiAgICAgICAgICAgICAgICBmLndyaXRlKGJhc2U2NC5iNjRkZWNvZGUoc3RyKHdpbmRvdy5wZEdldChrZXkpKSkpCiAgICAgICAgZXhjZXB0IEV4Y2VwdGlvbiBhcyBleDoKICAgICAgICAgICAgcHJpbnQoImNvdWxkbid0IHJlc3RvcmUiLCByZWwsIGV4KQoKCmNsYXNzIFNhdmVyOgogICAgIiIiQ29waWVzIGNoYW5nZWQgc2F2ZSBmaWxlcyBpbnRvIGxvY2FsU3RvcmFnZSAoYW5kIGRyb3BzIGRlbGV0ZWQgb25lcykuIiIiCgogICAgZGVmIF9faW5pdF9fKHNlbGYsIGRhdGFfZGlyKToKICAgICAgICBzZWxmLmRpciA9IGRhdGFfZGlyCiAgICAgICAgc2VsZi5zZWVuID0gc2F2ZWRfZmlsZXMoZGF0YV9kaXIpCgogICAgZGVmIGNoZWNrKHNlbGYpOgogICAgICAgIG5vdyA9IHNhdmVkX2ZpbGVzKHNlbGYuZGlyKQogICAgICAgIGZvciByZWwsIHN0YW1wIGluIG5vdy5pdGVtcygpOgogICAgICAgICAgICBpZiBzZWxmLnNlZW4uZ2V0KHJlbCkgIT0gc3RhbXA6CiAgICAgICAgICAgICAgICB0cnk6CiAgICAgICAgICAgICAgICAgICAgd2l0aCBvcGVuKG9zLnBhdGguam9pbihzZWxmLmRpciwgcmVsKSwgInJiIikgYXMgZjoKICAgICAgICAgICAgICAgICAgICAgICAgcmF3ID0gZi5yZWFkKCkKICAgICAgICAgICAgICAgICAgICBpZiBub3Qgd2luZG93LnBkU2V0KFNUT1JFX1BSRUZJWCArIHJlbC5yZXBsYWNlKG9zLnNlcCwgIi8iKSwKICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIGJhc2U2NC5iNjRlbmNvZGUocmF3KS5kZWNvZGUoImFzY2lpIikpOgogICAgICAgICAgICAgICAgICAgICAgICBwcmludCgiYnJvd3NlciBzdG9yYWdlIGlzIGZ1bGwgLSBjb3VsZG4ndCBzYXZlIiwgcmVsKQogICAgICAgICAgICAgICAgZXhjZXB0IE9TRXJyb3I6CiAgICAgICAgICAgICAgICAgICAgcGFzcwogICAgICAgIGZvciByZWwgaW4gc2V0KHNlbGYuc2VlbikgLSBzZXQobm93KToKICAgICAgICAgICAgd2luZG93LnBkRGVsKFNUT1JFX1BSRUZJWCArIHJlbC5yZXBsYWNlKG9zLnNlcCwgIi8iKSkKICAgICAgICBzZWxmLnNlZW4gPSBub3cKCgojIC0tLS0gbG9hZCB0aGUgZ2FtZSAtLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tCmRlZiBwYWdlX2JyYW5jaCgpOgogICAgIiIiP2JyYW5jaD08bmFtZT4gaW4gdGhlIHBhZ2UncyBhZGRyZXNzIHJ1bnMgdGhhdCBicmFuY2ggKHRvIHRyeSBhbiB1cGRhdGUgZmlyc3QpLiIiIgogICAgaWYgQlJPV1NFUjoKICAgICAgICBiID0gc3RyKHdpbmRvdy5wZFBhcmFtKCJicmFuY2giKSkuc3RyaXAoKQogICAgICAgIGlmIGIgYW5kIGFsbChjLmlzYWxudW0oKSBvciBjIGluICItXy4vIiBmb3IgYyBpbiBiKToKICAgICAgICAgICAgcmV0dXJuIGIKICAgIHJldHVybiBCUkFOQ0gKCgpkZWYgbG9hZF9nYW1lX3NvdXJjZSgpOgogICAgIiIiVGhlIG5ld2VzdCBweXRob25fZGFzaC5weSBmcm9tIEdpdEh1Yiwgb3IgdGhlIGJ1bmRsZWQgY29weS4iIiIKICAgIHVybCA9ICJodHRwczovL3Jhdy5naXRodWJ1c2VyY29udGVudC5jb20vJXMvJXMvcHl0aG9uX2Rhc2gucHk/dD0lZCIgJSAoCiAgICAgICAgUkVQTywgcGFnZV9icmFuY2goKSwgaW50KHRpbWUudGltZSgpKSkKICAgIHRyeToKICAgICAgICBzcmMgPSBmZXRjaF90ZXh0KHVybCkKICAgICAgICBjb21waWxlKHNyYywgInB5dGhvbl9kYXNoLnB5IiwgImV4ZWMiKSAgICAgICAgICAjIChvbmx5IHVzZSBpdCBpZiBpdCdzIHZhbGlkKQogICAgICAgIHByaW50KCJQeXRob24gRGFzaDogcnVubmluZyB0aGUgbmV3ZXN0IHZlcnNpb24gZnJvbSBHaXRIdWIiKQogICAgICAgIHJldHVybiBzcmMKICAgIGV4Y2VwdCBFeGNlcHRpb24gYXMgZXg6CiAgICAgICAgcHJpbnQoIlB5dGhvbiBEYXNoOiBHaXRIdWIgdW5hdmFpbGFibGUgKCVzKSAtIHVzaW5nIHRoZSBidW5kbGVkIGNvcHkiICUgZXgpCiAgICAgICAgaWYgbm90IG9zLnBhdGguZXhpc3RzKEJVTkRMRUQpOiAgICAgICAgICMgKHRoZSBzaW5nbGUtZmlsZSBwYWdlIGhhcyBub25lKQogICAgICAgICAgICByYWlzZSBSdW50aW1lRXJyb3IoIkNvdWxkbid0IGRvd25sb2FkIHRoZSBnYW1lIGZyb20gR2l0SHViIC0gY2hlY2sgdGhlICIKICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICJpbnRlcm5ldCBjb25uZWN0aW9uIGFuZCByZWZyZXNoIHRoZSBwYWdlIikKICAgICAgICB3aXRoIG9wZW4oQlVORExFRCwgZW5jb2Rpbmc9InV0Zi04IikgYXMgZjoKICAgICAgICAgICAgcmV0dXJuIGYucmVhZCgpCgoKZGVmIGxvYWRfZ2FtZSgpOgogICAgc3JjID0gbG9hZF9nYW1lX3NvdXJjZSgpCiAgICBwYXRoID0gb3MucGF0aC5qb2luKEhFUkUsICJweXRob25fZGFzaF9saXZlLnB5IikKICAgIHRyeToKICAgICAgICB3aXRoIG9wZW4ocGF0aCwgInciLCBlbmNvZGluZz0idXRmLTgiKSBhcyBmOgogICAgICAgICAgICBmLndyaXRlKHNyYykKICAgIGV4Y2VwdCBPU0Vycm9yOgogICAgICAgIHBhdGggPSBCVU5ETEVECiAgICBtb2QgPSB0eXBlcy5Nb2R1bGVUeXBlKCJweXRob25fZGFzaCIpCiAgICBtb2QuX19maWxlX18gPSBwYXRoCiAgICBzeXMubW9kdWxlc1sicHl0aG9uX2Rhc2giXSA9IG1vZAogICAgZXhlYyhjb21waWxlKHNyYywgcGF0aCwgImV4ZWMiKSwgbW9kLl9fZGljdF9fKQogICAgcmV0dXJuIG1vZAoKCmRlZiBhZGFwdF9mb3JfYnJvd3NlcihwZCk6CiAgICBwZC5uZXRfcmVxdWVzdCA9IGJyb3dzZXJfcmVxdWVzdAogICAgcGQuVE9VQ0hfU0NSRUVOID0gYm9vbCh3aW5kb3cucGRUb3VjaCgpKSAgICMgYSBwaG9uZSAvIHRhYmxldDogdG91Y2ggYnV0dG9ucwogICAgaWYgcGFnZV9icmFuY2goKSAhPSBCUkFOQ0ggYW5kIGhhc2F0dHIocGQsICJSRVBPX0JSQU5DSCIpOgogICAgICAgIHBkLlJFUE9fQlJBTkNIID0gcGFnZV9icmFuY2goKSAgICAgICMgaXRzIGxldmVscywgc2tpbnMgYW5kIGV2ZW50cyB0b28KICAgIHBkLnJ1bl9iZyA9IHJ1bl9sYXRlcgoKICAgIHN5bmMgPSBwZC5fc3luYyAgICAgICAgICAgICAgICAgICAgICMgcHJvZ3Jlc3Mgc3luYzogbm8gdGhyZWFkLCBzZW5kIGJldHdlZW4gZnJhbWVzCiAgICBzeW5jLnN0YXJ0ID0gbGFtYmRhIHRva2VuOiBzZXRhdHRyKHN5bmMsICJ0b2tlbiIsIHRva2VuKQogICAgcHVzaCA9IHN5bmMucHVzaAoKICAgIGRlZiBwdXNoX2xhdGVyKGRhdGEpOgogICAgICAgIHB1c2goZGF0YSkKICAgICAgICBpZiBzeW5jLnRva2VuOgogICAgICAgICAgICBydW5fbGF0ZXIoc3luYy5zZW5kX29uY2UpCiAgICBzeW5jLnB1c2ggPSBwdXNoX2xhdGVyCgogICAgc2VydmVyID0gc3RyKHdpbmRvdy5wZFBhcmFtKCJzZXJ2ZXIiKSkuc3RyaXAoKS5yc3RyaXAoIi8iKSBvciBXRUJfU0VSVkVSX1VSTAogICAgdXJscyA9IFtzZXJ2ZXJdIGlmIHNlcnZlciBlbHNlIGxpc3QocGQuU0VSVkVSX1VSTFMpCiAgICBpZiB3aW5kb3cucGRIdHRwcygpOiAgICAgICAgICAgICAgICAjIGFuIGh0dHBzIHBhZ2UgY2FuJ3QgcmVhY2ggaHR0cDovLyBzZXJ2ZXJzCiAgICAgICAgdXJscyA9IFt1IGZvciB1IGluIHVybHMgaWYgdS5zdGFydHN3aXRoKCJodHRwczovLyIpXQogICAgcGQuU0VSVkVSX1VSTFMgPSB1cmxzCiAgICBwZC5TRVJWRVJfT04gPSBib29sKHVybHMpCgogICAgbWFrZV9kaXNwbGF5ID0gcGQubWFrZV9kaXNwbGF5CgogICAgZGVmIHdlYl9kaXNwbGF5KGZ1bGxzY3JlZW4pOgogICAgICAgICMgdGhlIHBhZ2Uga2VlcHMgaXRzIG9uZSBjYW52YXM6IG1ha2luZyBhIG5ldyAoZnVsbHNjcmVlbikgb25lIHR1cm5zIGl0IGJsYWNrLgogICAgICAgICMgVGhlIGJyb3dzZXIncyBvd24gZnVsbHNjcmVlbiAoRjExLCBvciB0aGUgcGFnZSdzIGJ1dHRvbikgd29ya3MgaW5zdGVhZC4KICAgICAgICByZXR1cm4gcHlnYW1lLmRpc3BsYXkuZ2V0X3N1cmZhY2UoKSBvciBtYWtlX2Rpc3BsYXkoRmFsc2UpCiAgICBwZC5tYWtlX2Rpc3BsYXkgPSB3ZWJfZGlzcGxheQoKICAgIGdhbWVfY2xzID0gcGQuR2FtZQogICAgZ2FtZV9jbHMucXVpdCA9IGxhbWJkYSBzZWxmOiBzZWxmLmdvX2hvbWUoKQoKICAgIGRlZiBub19mb2xkZXIoc2VsZiwgcGF0aCk6CiAgICAgICAgc2VsZi5zYXkoIkZvbGRlcnMgY2FuJ3QgYmUgb3BlbmVkIGluIHRoZSBicm93c2VyIHZlcnNpb24iKQogICAgICAgIHJldHVybiBGYWxzZQogICAgZ2FtZV9jbHMub3Blbl9mb2xkZXIgPSBub19mb2xkZXIKCgphc3luYyBkZWYgbWFpbigpOgogICAgaWYgQlJPV1NFUjoKICAgICAgICByZXN0b3JlX2ZpbGVzKG9zLnBhdGguam9pbihvcy5wYXRoLmV4cGFuZHVzZXIoIn4iKSwgIi5weXRob25fZGFzaCIpKQogICAgcGQgPSBsb2FkX2dhbWUoKQogICAgaWYgQlJPV1NFUjoKICAgICAgICBhZGFwdF9mb3JfYnJvd3NlcihwZCkKICAgIGdhbWUgPSBwZC5HYW1lKCkKICAgIHNhdmVyID0gU2F2ZXIocGQuREFUQV9ESVIpIGlmIEJST1dTRVIgZWxzZSBOb25lCiAgICBrZXlib2FyZCA9IEtleWJvYXJkKCkgaWYgQlJPV1NFUiBlbHNlIE5vbmUKICAgIGxhc3Rfc2F2ZV9jaGVjayA9IGxhc3Rfc3luYyA9IHRpbWUudGltZSgpCiAgICB3aGlsZSBUcnVlOgogICAgICAgIGlmIGtleWJvYXJkOgogICAgICAgICAgICBrZXlib2FyZC5jaGVjayhnYW1lKQogICAgICAgIGdhbWUuZnJhbWUoKQogICAgICAgIGdhbWUuY2xvY2sudGljayhwZC5GUFMpCiAgICAgICAgcnVuX29uZV9qb2IoKQogICAgICAgIG5vdyA9IHRpbWUudGltZSgpCiAgICAgICAgaWYgc2F2ZXIgYW5kIG5vdyAtIGxhc3Rfc2F2ZV9jaGVjayA+IDI6CiAgICAgICAgICAgIGxhc3Rfc2F2ZV9jaGVjayA9IG5vdwogICAgICAgICAgICBzYXZlci5jaGVjaygpCiAgICAgICAgaWYgQlJPV1NFUiBhbmQgbm93IC0gbGFzdF9zeW5jID4gMzA6CiAgICAgICAgICAgIGxhc3Rfc3luYyA9IG5vdwogICAgICAgICAgICBpZiBwZC5fc3luYy5wZW5kaW5nIGlzIG5vdCBOb25lIGFuZCBwZC5fc3luYy50b2tlbjoKICAgICAgICAgICAgICAgIHJ1bl9sYXRlcihwZC5fc3luYy5zZW5kX29uY2UpCiAgICAgICAgYXdhaXQgYXN5bmNpby5zbGVlcCgwKQoKCmFzeW5jaW8ucnVuKG1haW4oKSkK"))
+
+    # preloader will change to work dir and prepend it to sys.path
+    platform.run_main(PyConfig, loaderhome= appdir / "assets", loadermain=None)
+
+
+    # wait preloading complete : that includes images and wasm compilation of bundled modules
+    while embed.counter()<0:
+        await asyncio.sleep(.1)
+
+    main = appdir / "assets" / "main.py"
+
+    # TODO: test for window.webkitAudioContext and block aio loop until gesture if accessing media manager play
+    # before a gesture is recorded ( touch or click )
+
+    # test/wait user media interaction
+    if not platform.window.MM.UME:
+
+        # now that apk is mounted we have access to font cache
+        # but we need to fill __file__ that is not yet set
+        __import__(__name__).__file__ = main
+
+        # now make a prompt
+        msg  = "Ready to start ! Please click/touch page"
+        platform.window.infobox.innerText = msg
+        print("\n"*4, f"    * Waiting for media user engagement. {msg} *" , "\n"*4)
+
+        while not platform.window.MM.UME:
+            await asyncio.sleep(.1)
+
+    # start async top level machinery if not started and add a console in any case if requested.
+    await TopLevel_async_handler.start_toplevel(platform.shell, console=window.python.config.debug)
+
+    # now that apk is mounted we have access to font cache
+    # but we need to fill __file__/__name__ that are not yet set
+    __import__(__name__).__file__ = main
+
+
+    def ui_callback(pkg):
+        platform.window.infobox.innerText = f"installing {pkg}"
+
+    await shell.source(main, callback=ui_callback)
+
+    # if you don't reach that step
+    # your main.py has an infinite sync loop somewhere !
+
+    platform.window.infobox.style.display = "none"
+    platform.window.config.gui_divider = 1
+    platform.window.window_resize()
+    print("default.tmpl: done")
+
+    shell.interactive()
+
+asyncio.run( custom_site() )
+
+
+
+
+
+
+
+
+
+
+
+
+# BEGIN BLOCK
+#
+# now this is the html part you can (and should) customize
+# It is not mandatory : pygame-script when it reads the first line (also called
+# shebang ) of above code create absolute minimal widget set
+# required for running with default rules
+#
+# do not alter that comment block it is separating python code from html code
+# =============================================================================
+# --></script><head><!--
+//=============================================================================
+//
+//
+//
+//
+//
+//
+//
+
+    {%- if cookiecutter.comment != "" -%}
+{{cookiecutter.comment}}
+    {% endif %}
+
+--><script type="application/javascript">
+// END BLOCK
+
+
+
+// this dict is available under PyConfig.config from __main__
+
+config = {
+    xtermjs : "1" ,
+    _sdl2 : "canvas",
+    user_canvas : 0,
+    user_canvas_managed : 0,
+    gui_divider : 2,
+    ume_block : 1,
+    can_close : 0,
+    archive : "web",
+    gui_debug : 2,
+    cdn : "https://pygame-web.github.io/cdn/0.9.3/",
+    autorun : 0,
+    PYBUILD : "3.12",
+    fb_ar   :  1.77,
+    fb_width : "1280",
+    fb_height : "720"
+}
+
+function show_infobox() {
+    infobox.style.display = "block";
+
+    // Measure box
+    const w = infobox.offsetWidth;
+    const h = infobox.offsetHeight;
+
+    // Center in viewport
+    const left = (window.innerWidth - w) / 2;
+    const top = (window.innerHeight - h) / 2;
+
+    infobox.style.left = left + "px";
+    infobox.style.top = top + "px";
+}
+
+</script>
+
+    <title>Python Dash</title>
+    <meta charset="UTF-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="height=device-height, initial-scale=1.0">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes"/>
+
+
+    <link rel="icon" type="image/png" href="favicon.png" sizes="16x16">
+
+    <style>
+        #status {
+            display: inline-block;
+            vertical-align: top;
+            margin-top: 20px;
+            margin-left: 30px;
+            font-weight: bold;
+            color: rgb(120, 120, 120);
+        }
+
+        #progress {
+            height: 20px;
+            width: 300px;
+        }
+
+        #infobox {
+            position: fixed; /* center relative to viewport */
+            background: green;
+            color: blue;
+            font-weight: bold;
+            padding: 12px 24px;
+ /*           display: none; */
+            z-index: 999999;
+        }
+        div.emscripten { text-align: center; }
+        div.emscripten_border { border: 1px solid black; }
+        div.thick_border { border: 4px solid black; }
+
+        /* the canvas *must not* have any border or padding, or mouse coords will be wrong */
+        /* average size of droid screen 470dp x 320dp  */
+        canvas.emscripten {
+            border: 0px none;
+            background-color: transparent;
+            width: 100%;
+            height: 100%;
+            z-index: 5;
+
+            padding: 0;
+            margin: 0 auto;
+
+            position: absolute;
+            top: 0;
+            bottom: 0;
+            left: 0;
+            right: 0;
+        }
+
+        body {
+            font-family: arial;
+            margin: 0;
+            padding: none;
+            background-color:powderblue;
+        }
+
+        .topright{
+           position:absolute;
+           top:0px;
+           right:0px;
+        }
+
+        .bottomright {
+            position:absolute;
+            top: 40%;
+            right: 0px;
+        }
+
+        .center {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .trinfo{
+           position: relative;
+           right: 0px;
+           border: 1px solid black;
+        }
+
+        .framed{
+           position: relative;
+           top: 150px;
+           right: 10px;
+           border: 1px solid black;
+        }
+    </style>
+
+    <script>
+/*
+        if (navigator.serviceWorker)
+            navigator.serviceWorker.register("https://pygame-web.github.io/cdn/0.9.3/pygbag0.9.3.js")
+        else
+            console.warn("Service workers not supported")
+*/
+    </script>
+
+    <script src="https://pygame-web.github.io/cdn/0.9.3//browserfs.min.js"></script>
+
+</head>
+
+<body>
+
+    <div id="transfer" align=center>
+<!--        <div class="spinner" id='spinner'></div> -->
+        <div class="emscripten" id="status">Downloading...</div>
+        <div class="emscripten">
+            <progress value="0" max="100" id="progress"></progress>
+        </div>
+    </div>
+
+
+
+    <canvas class="emscripten" id="canvas"
+width="1px"
+height="1px"
+    oncontextmenu="event.preventDefault()" tabindex=1>
+    </canvas>
+
+    <canvas class="emscripten" id="canvas3d"
+width="1280px"
+height="720px"
+    oncontextmenu="event.preventDefault()" tabindex=1 hidden>
+    </canvas>
+
+    <div id="infobox">Loading, please wait ...</div>
+
+    <div id=html></div>
+
+    <div id=crt  class=bottomright >
+
+        <div id="system" hidden>
+            <div class="button-container">
+                <button id="aiostop" disabled>AIO ⏏︎</button>
+                <button id="aiopaused_true" disabled>AIO ■</button>
+                <button id="aiopaused_false" disabled>AIO ▶</button>
+                <button id="pygame_mixer_music_pause" disabled>Music ■</button>
+            </div>
+
+            <div class="button-container">
+                <div id=load_min>min</div>
+                <div id=load_avg>avg</div>
+                <div id=load_max>max</div>
+              <button id="load_rst" disabled>RESET</button>
+            </div>
+
+            <div id="level">(battery level unknown)</div>
+            <div id="stateBattery">(charging state unknown)</div>
+
+        </div>
+
+        <div id=box class="emscripten_border" hidden=true>
+
+            <div id="info" class="trinfo"></div>
+
+            <iframe id="iframe" class="framed" name="iframe"
+width="470px" height="90%"
+allowtransparency="true"
+style="z-index: 10;"
+style="background: #FFFFFF;"
+frameborder="1"
+                allowfullscreen="true"
+                webkitallowfullscreen="true"
+                msallowfullscreen="true"
+                mozallowfullscreen="true"
+                sandbox="allow-same-origin allow-top-navigation allow-scripts allow-pointer-lock"
+                allow="autoplay; fullscreen *; geolocation; microphone; camera; midi; monetization; xr-spatial-tracking; gamepad; gyroscope; accelerometer; xr; cross-origin-isolated"
+                src="https://pygame-web.github.io/cdn/0.9.3/empty.html"
+                scrolling="yes">
+            </iframe>
+        </div>
+
+    </div>
+
+
+    <div id="dlg" hidden>
+        <input type="file" id="dlg_multifile" multiple accept="image/*">
+        <label for="dlg_multifile">Select files</label>
+    </div>
+
+    <div id="pyconsole">
+        <div id="terminal" tabIndex=1 align="left"></div>
+    </div>
+
+    <script type="application/javascript">
+
+    globalThis.__canvas_resized = (self, ecw, ech) => {
+        console.warn("TODO: panda3d canvas monitor", self, ecw, ech)
+    }
+
+    async function custom_onload(debug_hidden) {
+        // this is called before anything python is loaded
+        // make your js customization here
+        console.log(__FILE__, "custom_onload")
+
+        pyconsole.hidden = debug_hidden
+        system.hidden = debug_hidden
+        transfer.hidden = debug_hidden
+        info.hidden = debug_hidden
+        box.hidden =  debug_hidden
+
+        show_infobox()
+    }
+
+    function custom_prerun(){
+        // no python main and no (MEMFS + VFS) yet.
+        console.log(__FILE__, "custom_prerun")
+
+    }
+
+    function custom_postrun(){
+        // python main and no VFS filesystem yet.
+        console.log(__FILE__, "custom_postrun")
+
+    }
+
+    function debug() {
+        // allow to gain access to dev tools from js console
+        // but only on desktop. difficult to reach when in iframe
+        python.config.debug = true
+        custom_onload(false)
+        Module.PyRun_SimpleString("shell.uptime()")
+        window_resize()
+    }
+
+    function info_inline(data){
+        document.getElementById("info").innerHTML = data
+    }
+
+    function info_online(url) {
+        // display info about current APK
+        fetch( url /*, options */)
+            .then((response) => response.text())
+            .then((html) => {
+                info_inline(html);
+        })
+        .catch((error) => {
+            console.warn(error);
+        });
+    }
+
+    function frame_online(url) {
+        window.frames["iframe"].location = url;
+    }
+
+    </script>
+
+</body>
+</html>
