@@ -15,6 +15,21 @@ be reached it runs the copy that was bundled when the page was built.
 Add `?branch=<name>` to the page's address to try a branch before merging it, e.g.
 `.../python_dash/?branch=v1.0.0-skins`.
 
+## One file: python_dash.html
+
+`web/python_dash.html` is the whole web version in a single file.  It only holds the
+small loader, so it never needs updating: every time it opens it downloads Python and
+pygame from pygbag's site and the newest `python_dash.py` from GitHub.  Open it straight
+from your computer (double-click it), send it to someone, or put it on any website.  It
+needs the internet each time it opens.
+
+To make it again after changing `main.py`:
+
+```
+python3 -m pygbag --build --app_name python-dash --title "Python Dash" web
+python3 web/make_single_html.py
+```
+
 ## Putting it online (GitHub Pages, free)
 
 1. On GitHub: **Settings -> Pages -> Build and deployment -> Source: GitHub Actions**.
@@ -30,6 +45,9 @@ Add `?branch=<name>` to the page's address to try a branch before merging it, e.
 - **Accounts** need the server at an `https://` address (a page on https can't reach
   `http://`).  Set `WEB_SERVER_URL` in `main.py`, or add `?server=https://...` to the
   page's address.  The server already allows requests from the web page.
+- **Phones:** while the game waits for typing (signing in, naming a level, searching)
+  the phone's on-screen keyboard opens - tap the screen if it hasn't.  The pause menu
+  gets a PRACTICE MODE button when there's no keyboard.
 - **Open folder** buttons say they aren't available, and QUIT goes back to the home
   screen.
 - The first click on the page starts it (browsers only allow sound after a click).

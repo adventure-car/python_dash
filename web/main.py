@@ -73,6 +73,47 @@ window.pdKeys = function (p) {
 window.pdParam = function (n) { try { return new URLSearchParams(location.search).get(n) || ''; }
                                 catch (e) { return ''; } };
 window.pdHttps = function () { return location.protocol === 'https:' ? 1 : 0; };
+// The phone's on-screen keyboard: a hidden text box is focused while the game wants
+// typing (and on any tap then - phones only open their keyboard from a tap).  Letters
+// from a real keyboard reach the game directly; the ones only an on-screen keyboard
+// sends (Android's) are queued here for the game to collect each frame.
+(function () {
+  var box = document.createElement('input');
+  box.id = 'pdTyping';
+  box.type = 'text';
+  box.setAttribute('autocomplete', 'off');
+  box.setAttribute('autocorrect', 'off');
+  box.setAttribute('autocapitalize', 'off');
+  box.setAttribute('spellcheck', 'false');
+  box.style.cssText = 'position:fixed;left:0;bottom:0;width:1px;height:1px;opacity:0;' +
+                      'font-size:16px;border:0;padding:0;z-index:-1';
+  box.value = ' ';
+  document.body.appendChild(box);
+  window.pdTyped = '';
+  window.pdWantText = 0;
+  var realKey = false;
+  box.addEventListener('keydown', function (e) {
+    realKey = e.keyCode !== 229 && e.key !== 'Unidentified';
+  });
+  box.addEventListener('input', function (e) {
+    if (!realKey) {
+      if (e.inputType === 'deleteContentBackward') window.pdTyped += '\b';
+      else if (e.inputType === 'insertLineBreak') window.pdTyped += '\n';
+      else if (e.data) window.pdTyped += e.data;
+      else if (box.value.length > 1) window.pdTyped += box.value.slice(1);
+    }
+    realKey = false;
+    box.value = ' ';
+  });
+  function tapped() { if (window.pdWantText) { box.focus(); } }
+  document.addEventListener('touchend', tapped, true);
+  document.addEventListener('mouseup', tapped, true);
+  window.pdTextMode = function (on) {
+    window.pdWantText = on ? 1 : 0;
+    try { if (on) { box.value = ' '; box.focus(); } else { box.blur(); } } catch (e) {}
+  };
+  window.pdTakeTyped = function () { var t = window.pdTyped; window.pdTyped = ''; return t; };
+})();
 window.pdTouch = function () {
   try { return (navigator.maxTouchPoints > 0 && matchMedia('(pointer: coarse)').matches) ? 1 : 0; }
   catch (e) { return 0; } };
@@ -122,6 +163,34 @@ def run_one_job():
             target(*args)
         except Exception as ex:
             print("background job failed:", ex)
+
+
+# ---- the on-screen keyboard ----------------------------------------------------------
+SPECIAL_KEYS = {"\b": pygame.K_BACKSPACE, "\n": pygame.K_RETURN}
+
+
+def wants_text(game):
+    """Is the game waiting for typing (a name, a password, a search...)?"""
+    if hasattr(game, "text_entry_active"):
+        return bool(game.text_entry_active())
+    return game.state in ("account", "olform", "mainsetup")      # (older game files)
+
+
+class Keyboard:
+    def __init__(self):
+        self.on = False
+
+    def check(self, game):
+        want = wants_text(game)
+        if want != self.on:
+            self.on = want
+            window.pdTextMode(1 if want else 0)
+        for ch in str(window.pdTakeTyped()):
+            key = SPECIAL_KEYS.get(ch, ord(ch.lower()) if ch.isascii() else 0)
+            text = "" if ch in SPECIAL_KEYS else ch
+            for kind in (pygame.KEYDOWN, pygame.KEYUP):
+                pygame.event.post(pygame.event.Event(kind, key=key, unicode=text, mod=0,
+                                                     scancode=0, virtual=True))
 
 
 # ---- saves: the game's data folder is copied to the browser's storage ----------------
@@ -204,6 +273,9 @@ def load_game_source():
         return src
     except Exception as ex:
         print("Python Dash: GitHub unavailable (%s) - using the bundled copy" % ex)
+        if not os.path.exists(BUNDLED):         # (the single-file page has none)
+            raise RuntimeError("Couldn't download the game from GitHub - check the "
+                               "internet connection and refresh the page")
         with open(BUNDLED, encoding="utf-8") as f:
             return f.read()
 
@@ -272,8 +344,11 @@ async def main():
         adapt_for_browser(pd)
     game = pd.Game()
     saver = Saver(pd.DATA_DIR) if BROWSER else None
+    keyboard = Keyboard() if BROWSER else None
     last_save_check = last_sync = time.time()
     while True:
+        if keyboard:
+            keyboard.check(game)
         game.frame()
         game.clock.tick(pd.FPS)
         run_one_job()
