@@ -11,5 +11,30 @@
   "velocity-finish.json": {
     "name": "Velocity Finish",
     "difficulty": "DEMON"
+  },
+  "snowy-start.json": {
+    "name": "Snowy Start",
+    "difficulty": "EASY",
+    "event": "holiday-2026"
+  },
+  "candy-cane-lane.json": {
+    "name": "Candy Cane Lane",
+    "difficulty": "NORMAL",
+    "event": "holiday-2026"
+  },
+  "frosty-flight.json": {
+    "name": "Frosty Flight",
+    "difficulty": "EASY",
+    "event": "holiday-2026"
+  },
+  "ice-cave.json": {
+    "name": "Ice Cave",
+    "difficulty": "NORMAL",
+    "event": "holiday-2026"
+  },
+  "northern-lights.json": {
+    "name": "Northern Lights",
+    "difficulty": "NORMAL",
+    "event": "holiday-2026"
   }
 }

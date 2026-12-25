@@ -1,0 +1,29 @@
+{
+ "name": "Beach Ball",
+ "mode": "ball",
+ "creator": "",
+ "unlock": "EVENT",
+ "colors": [
+  "classic",
+  "royal",
+  "bubblegum"
+ ],
+ "pixels": [
+  "................",
+  "................",
+  "................",
+  ".....OOOOOO.....",
+  "....ORRWWBBO....",
+  "...ORRRWWBBBO...",
+  "...ORRRWWBBBO...",
+  "...ORRRWWBBBO...",
+  "...OPPPWWYYYO...",
+  "...OPPPWWYYYO...",
+  "...OPPPWWYYYO...",
+  "....OPPWWYYO....",
+  ".....OOOOOO.....",
+  "................",
+  "................",
+  "................"
+ ]
+}

@@ -1,0 +1,30 @@
+{
+ "name": "Flower",
+ "mode": "cube",
+ "creator": "",
+ "unlock": "EVENT",
+ "colors": [
+  "bubblegum",
+  "classic",
+  "royal",
+  "yellow"
+ ],
+ "pixels": [
+  "................",
+  "................",
+  "................",
+  "...OOOOOOOOOO...",
+  "...OPPPWWPPPO...",
+  "...OPPWWWWPPO...",
+  "...OPWWYYWWPO...",
+  "...OPWWYYWWPO...",
+  "...OPPWWWWPPO...",
+  "...OPPPWWPPPO...",
+  "...OPSPPPPSPO...",
+  "...OPPSPPSPPO...",
+  "...OOOOOOOOOO...",
+  "................",
+  "................",
+  "................"
+ ]
+}

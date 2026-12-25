@@ -1,0 +1,29 @@
+{
+ "name": "Reindeer",
+ "mode": "ufo",
+ "creator": "",
+ "unlock": "EVENT",
+ "colors": [
+  "puppy",
+  "mono",
+  "royal"
+ ],
+ "pixels": [
+  "................",
+  "................",
+  "..N..N....N..N..",
+  "...NNN....NNN...",
+  ".....NOOOON.....",
+  "....OPPPPPPO....",
+  "....OPKPPKPO....",
+  "....OPPPPPPO....",
+  ".....OPRRPO.....",
+  "..OOOOOOOOOOOO..",
+  "..OSSSSSSSSSSO..",
+  "...OOOOOOOOOO...",
+  "................",
+  "................",
+  "................",
+  "................"
+ ]
+}

@@ -19,12 +19,12 @@ The Python Dash server (optional)
   Set SERVER_URL (below, or the PYTHON_DASH_SERVER environment variable) to the address
   of python_dash_server.py running on the owner's computer.  Then accounts live on the
   server and progress syncs to its SQLite database automatically every time the game
-  saves, and U (upload) sends levels there for AXO or AugmentedMagic to review; the ones
+  saves, and U (upload) sends levels there for a mod to review; the ones
   they approve are put in the GitHub repo (levels/, or main_levels/ for main levels).
 
-Main levels (AugmentedMagic and AXO accounts only)
---------------------------------------------------
-  Signed in as AugmentedMagic, a MAIN LEVELS button appears on the home screen.  It lists
+Main levels (mods only: the AugmentedMagic and AXO accounts)
+-------------------------------------------------------------
+  Signed in as a mod, a MAIN LEVELS button appears on the home screen.  It lists
   every main level - all the built-in ones (Neon Gauntlet, ...) plus any added through
   the main levels folder.  Rename them, change their difficulty, or hide built-ins.  To
   add a level, drop its .json into the folder (or onto that screen) and set it up.  The
@@ -54,16 +54,16 @@ Uploading your levels
 ---------------------
   MY ONLINE LEVELS (on the BUILD LEVELS screen, with a server) lists your levels that are
   online.  Change one's name or description, replace the level with a newer version of
-  it, pick a song from the repo's music folder, or ask for a difficulty - AXO or
-  AugmentedMagic check every change first.
+  it, pick a song from the repo's music folder, or ask for a difficulty - a mod
+  checks every change first.
   MY MAIN LEVELS is the same, for your levels that became main levels (their
-  difficulty is set by AXO / AugmentedMagic).
+  difficulty is set by a mod).
   Versions: an approved level is v1.0; a new version of the level itself adds 0.1 (or,
   marked as a major update, goes to the next whole number: v1.4 -> v2.0).  Name,
   description and song changes keep the version.  When a level you downloaded has a
   newer version online, the Online and Downloaded tabs say so and ask to download it.
   On the BUILD LEVELS (Your Levels) screen, press U to upload the selected level.  With a
-  server (SERVER_URL) it goes there for AXO or AugmentedMagic to review.  Otherwise it is
+  server (SERVER_URL) it goes there for a mod to review.  Otherwise it is
   sent into the shared online folder (PythonDashSubmissions/) as a request - an admin reviews
   it from the MAIN LEVELS screen and adds the good ones.  Needs sign-in.
 
@@ -208,6 +208,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from collections import defaultdict, deque
+import datetime
 
 import pygame
 
@@ -234,7 +235,7 @@ def net_request(method, url, data=None, headers=None, timeout=15):
 # --------------------------------------------------------------------------
 # Constants
 # --------------------------------------------------------------------------
-GAME_VERSION = "0.9.9"      # shown on the home screen, the pause menu and the launcher
+GAME_VERSION = "1.0.0"      # shown on the home screen, the pause menu and the launcher
 MAX_COINS = 5               # coins one level can have (more are left out when it loads)
 W, H = 960, 540
 FPS = 60
@@ -245,6 +246,7 @@ ROWS = (FLOOR - CEIL) // B  # 10 rows in a corridor
 SPEED = 7.0                 # horizontal px per frame (all modes, 1x speed)
 CAM_OFFSET = 260            # player's x position on screen
 STEP_TOL = 7                # px of forgiveness when clipping block corners
+WAVE_ANIM_FRAMES = 30        # the wave animation setting: a turn lasts 0.5 s
 BUFFER_FRAMES = 6           # input buffer for click-style modes
 ORB_RADIUS = 36             # how close you must be to an orb to use it
 DESC_MAX = 80                # longest level description
@@ -389,7 +391,7 @@ MAIN_DIR = (os.path.join(SHARED_DIR, "PythonDashMainLevels") if SHARED_DIR
 MAIN_META = os.path.join(MAIN_DIR, "_main_levels.json")   # names, difficulties, hidden
 SUBMIT_DIR = (os.path.join(SHARED_DIR, "PythonDashSubmissions") if SHARED_DIR
               else None)                                  # in-game level upload requests
-ADMIN_ACCOUNTS = {"augmentedmagic", "axo"}                # who can manage main levels
+ADMIN_ACCOUNTS = {"augmentedmagic", "axo"}                # the mods: who can manage main levels
 MAIN_DIFFICULTIES = ["AUTO", "TEST", "EASY", "NORMAL", "HARD", "INSANE", "DEMON"]
 DIFF_ORDER = ["AUTO", "TEST", "EASY", "NORMAL", "HARD", "INSANE", "DEMON"]
 # AUTO = the level plays itself: it can be finished without pressing anything.  The game
@@ -482,7 +484,8 @@ BG_COLORS = [None] + DEFAULT_PALETTE             # (kept for older code paths)
 COLORABLE = {"block", "spike"} | set(RAMPS) | set(SIDE_SPIKES)  # kinds that take a colour
 THEMES = [("", "NORMAL"), ("underwater", "UNDERWATER"), ("ocean", "OCEAN"), ("city", "CITY"),
           ("crystal", "CRYSTAL"), ("backyard", "BACKYARD"), ("surface", "WATER SURFACE"),
-          ("vault", "GOLD VAULT")]
+          ("vault", "GOLD VAULT"), ("winter", "WINTER"), ("spring", "SPRING"),
+          ("summer", "SUMMER"), ("fall", "FALL")]
 # The GOLD VAULT theme also turns a level's colours gold (when it is the whole level's
 # theme): background, floor and ceiling lines, and every object left on "auto" colour.
 VAULT_BG = (44, 30, 10)
@@ -3474,6 +3477,9 @@ class Player:
         self.coins = frozenset()     # coins picked up this attempt: {(col, row)}
         self.mini = False            # mini wave
         self.wave_hold = False       # wave control: False = click to switch, True = hold to rise
+        self.wave_t = 0              # wave animation: frames left of a turn (see wave_turn)
+        self.wave_sign = 0           # which way the wave was last moving (+1 down, -1 up)
+        self.wave_from = self.wave_shown = 0.0
         self.trail = deque(maxlen=28)
         self.ceil = CEIL             # y of this level's ceiling (set on respawn)
         self.dash = 0                # frames into a dash-orb dash (0 = not dashing)
@@ -3509,6 +3515,7 @@ class Player:
         self.dash = 0
         self.robot_t = 0
         self.wave_dir = 1
+        self.wave_t = self.wave_sign = 0
         self.trail.clear()
 
     def respawn(self, level, sec):
@@ -3913,10 +3920,36 @@ class Player:
                        PAD_ORB_COLOR["gdashorb" if self.g == -1 else "dashorb"], 2)
         if mode == "wave":
             self.trail.append((self.x, self.y))
+            self.wave_turn(game)
         elif self.trail:
             self.trail.clear()
         if self.buffer > 0:
             self.buffer -= 1
+
+    def wave_turn(self, game):
+        """The wave animation setting: when the wave switches direction (by any control,
+        pad, orb or portal) it turns smoothly and pops a little for WAVE_ANIM_FRAMES."""
+        target = math.degrees(math.atan2(-self.vy, self.speed))
+        sign = (self.vy > 0) - (self.vy < 0)
+        if not getattr(game, "settings", {}).get("wave_anim", True):
+            self.wave_t = 0
+        elif sign and self.wave_sign and sign != self.wave_sign:
+            self.wave_from = self.wave_shown
+            self.wave_t = WAVE_ANIM_FRAMES
+        if sign:
+            self.wave_sign = sign
+        if self.wave_t > 0:
+            self.wave_t -= 1
+            k = 1 - self.wave_t / WAVE_ANIM_FRAMES
+            self.wave_shown = self.wave_from + (target - self.wave_from) * (1 - (1 - k) ** 3)
+        else:
+            self.wave_shown = target
+
+    def zoom(self):
+        """How big the icon is drawn (the wave's little pop while it turns)."""
+        if self.mode == "wave" and self.wave_t > 0:
+            return 1 + 0.25 * math.sin(math.pi * (1 - self.wave_t / WAVE_ANIM_FRAMES))
+        return 1.0
 
     def angle(self):
         m = self.mode
@@ -3929,6 +3962,8 @@ class Player:
         if m == "swing":
             return max(-20, min(20, -self.vy * 2.0))
         if m == "wave":
+            if self.wave_t > 0:
+                return self.wave_shown
             return math.degrees(math.atan2(-self.vy, self.speed))
         return 0.0
 
@@ -4034,7 +4069,9 @@ SKINS = {m: [dict(id=i, name=(tn if len(cols) == 1 else "%s (%s)" % (tn, cn)), t
          for m in MODE_ORDER}
 
 
-SKIN_TASK_KINDS = ("BEATN", "ALL", "DEMONS", "TOP", "UPLOADS")
+SKIN_TASK_KINDS = ("BEATN", "ALL", "DEMONS", "TOP", "UPLOADS", "ONLINE", "online")
+# ("ONLINE:3" = beat 3 online levels (not yours); "online:<file or name>" = beat that
+#  online level)
 
 
 def skin_types(mode):
@@ -4061,6 +4098,177 @@ def find_skin(mode, sid):
         if sk["id"] == sid:
             return sk
     return SKINS[mode][0]
+
+
+# --------------------------------------------------------------------------
+# Player-made skins: 16 x 16 pixel pictures kept in the repo's skins/ folder (one .json
+# per skin, put there when AXO or AugmentedMagic approve a submitted skin).  A file:
+#   {"name": "Snowman", "mode": "cube", "creator": "AXO", "unlock": null,
+#    "colors": ["classic", "inferno"], "pixels": ["....OOOO....", ...16 rows of 16]}
+# Pixels: "." = empty, P / S = the colour option's primary / secondary colour,
+# O = outline (black ink), and fixed colours W white, K black, R red, Y yellow, B blue,
+# G grey, N brown, E green.  "unlocks": {"inferno": "BEATN:10", "classic": null} gives
+# single colours their own unlock (null = free); the rest use "unlock".
+# skins/_skins.json can hide a skin or change its unlock(s) or creator:
+# {"snowman.json": {"hidden": true}, "robot-cat.json": {"unlocks": {"royal": "EVENT"}}}.
+# --------------------------------------------------------------------------
+SKIN_GRID = 16
+SKIN_PIXELS = {"P": None, "S": None, "O": INK, "W": (255, 255, 255), "K": (12, 12, 18),
+               "R": (230, 50, 50), "Y": (255, 220, 60), "B": (60, 120, 255),
+               "G": (150, 150, 165), "N": (130, 80, 40), "E": (40, 170, 70)}
+SKIN_COLOR_CHOICES = ["classic", "inferno", "ocean", "royal", "bubblegum", "mono", "red",
+                      "orange", "yellow", "blue", "toxic"]
+SKIN_NAME_MAX, SKIN_CREATOR_MAX = 20, 16
+REPO_SKINS_FOLDER = "skins"
+REPO_SKINS_DIR = os.path.join(DATA_DIR, "repo_skins")
+MY_SKINS_DIR = os.path.join(DATA_DIR, "my_skins")        # designer drafts
+
+
+def palette_name(pal):
+    return pal.capitalize()
+
+
+def clean_skin(j):
+    """A skin file made safe, or None if it isn't one."""
+    if not isinstance(j, dict) or j.get("mode") not in MODE_ORDER:
+        return None
+    rows = j.get("pixels")
+    if not isinstance(rows, list) or len(rows) != SKIN_GRID:
+        return None
+    rows = [str(r) for r in rows]
+    if any(len(r) != SKIN_GRID or any(c != "." and c not in SKIN_PIXELS for c in r)
+           for r in rows):
+        return None
+    if all(c == "." for r in rows for c in r):
+        return None
+    name = " ".join(str(j.get("name") or "").split())[:SKIN_NAME_MAX] or "Custom"
+    cols = [c for c in (j.get("colors") or []) if c in SKIN_COLOR_CHOICES]
+    cols = list(dict.fromkeys(cols)) or ["classic"]
+    u = j.get("unlock")
+    # "unlocks": {colour: unlock} - colours listed here have their own requirement
+    # (null = free); the other colours use "unlock"
+    per = j.get("unlocks") if isinstance(j.get("unlocks"), dict) else {}
+    per = {pal: (v.strip() if isinstance(v, str) and v.strip() else None)
+           for pal, v in per.items() if pal in cols}
+    return {"name": name, "mode": j["mode"], "pixels": rows, "colors": cols,
+            "creator": " ".join(str(j.get("creator") or "").split())[:SKIN_CREATOR_MAX],
+            "unlock": u.strip() if isinstance(u, str) and u.strip() else None,
+            "unlocks": per}
+
+
+def custom_skin_entries(fn, sk):
+    """A skin file as a skin type: one SKINS entry per colour option."""
+    tid = "custom:" + fn
+    return [dict(id=tid + ":" + pal, name=(sk["name"] if len(sk["colors"]) == 1 else
+                                           "%s (%s)" % (sk["name"], palette_name(pal))),
+                 type=tid, type_name=sk["name"], color=palette_name(pal),
+                 a=PALETTES[pal][0], b=PALETTES[pal][1], style="custom",
+                 unlock=sk.get("unlocks", {}).get(pal, sk["unlock"]), pixels=sk["pixels"],
+                 creator=sk["creator"])
+            for pal in sk["colors"]]
+
+
+def custom_skin_types():
+    """How many player-made skin types the game has (every mode)."""
+    return len({sk["type"] for m in MODE_ORDER for sk in SKINS[m] if sk["style"] == "custom"})
+
+
+def set_custom_skins(skins):
+    """Put player-made skins ({file name: clean skin}) into SKINS, after the built-in ones
+    (replacing any from before)."""
+    for m in MODE_ORDER:
+        SKINS[m] = [sk for sk in SKINS[m] if sk["style"] != "custom"]
+    for fn in sorted(skins, key=lambda f: skins[f]["name"].lower()):
+        SKINS[skins[fn]["mode"]] += custom_skin_entries(fn, skins[fn])
+    _custom_body.clear()
+
+
+def read_skin_folder(folder):
+    """{file name: clean skin} for the skin files in a folder (and its _skins.json)."""
+    out = {}
+    try:
+        names = sorted(os.listdir(folder))
+    except OSError:
+        return out
+    try:
+        with open(os.path.join(folder, "_skins.json")) as f:
+            over = json.load(f)
+        over = over if isinstance(over, dict) else {}
+    except (OSError, ValueError):
+        over = {}
+    for fn in names:
+        if not fn.endswith(".json") or fn.startswith("_"):
+            continue
+        try:
+            with open(os.path.join(folder, fn)) as f:
+                j = json.load(f)
+        except (OSError, ValueError):
+            continue
+        o = over.get(fn) if isinstance(over.get(fn), dict) else {}
+        if o.get("hidden"):
+            continue
+        if isinstance(j, dict):
+            j = dict(j, **{k: o[k] for k in ("unlock", "creator", "name") if k in o})
+            if isinstance(o.get("unlocks"), dict):        # (per colour, on top of the file's)
+                j["unlocks"] = dict(j.get("unlocks") if isinstance(j.get("unlocks"), dict)
+                                    else {}, **o["unlocks"])
+        sk = clean_skin(j)
+        if sk:
+            out[fn] = sk
+    return out
+
+
+def fetch_repo_skins(out):
+    """Download the repo's skins/ folder into REPO_SKINS_DIR (kept for offline use)."""
+    try:
+        files = repo_list(REPO_SKINS_FOLDER, (".json",))
+        os.makedirs(REPO_SKINS_DIR, exist_ok=True)
+        keep = set()
+        for fn, url in files:
+            fn = os.path.basename(fn)
+            try:
+                raw = http_get(url)
+                j = json.loads(raw.decode("utf-8"))
+                if not fn.startswith("_") and not clean_skin(j):
+                    continue
+            except Exception:
+                continue
+            keep.add(fn)
+            with open(os.path.join(REPO_SKINS_DIR, fn), "wb") as f:
+                f.write(raw)
+        for fn in os.listdir(REPO_SKINS_DIR):          # removed from the repo
+            if fn.endswith(".json") and fn not in keep:
+                try:
+                    os.remove(os.path.join(REPO_SKINS_DIR, fn))
+                except OSError:
+                    pass
+        out["status"] = "ok"
+    except Exception:
+        out["status"] = "error"
+
+
+_custom_body = {}           # (pixels, a, b, size) -> the drawn picture
+
+
+def skin_picture(rows, a, b, px):
+    """A 16 x 16 skin drawn with px-sized pixels."""
+    key = (tuple(rows), tuple(a), tuple(b), px)
+    img = _custom_body.get(key)
+    if img is None:
+        img = pygame.Surface((SKIN_GRID * px, SKIN_GRID * px), pygame.SRCALPHA)
+        for y, row in enumerate(rows):
+            for x, c in enumerate(row):
+                if c == ".":
+                    continue
+                col = a if c == "P" else b if c == "S" else SKIN_PIXELS[c]
+                img.fill(col, (x * px, y * px, px, px))
+        _custom_body[key] = img
+    return img
+
+
+# where a player-made picture goes on the 64 x 64 sprite: modes with legs or a
+# propeller keep them (drawn by the game) and the picture is their body
+CUSTOM_BODY_AT = {"robot": (2, 16, 10), "spider": (2, 16, 8), "swing": (2, 17, 20)}
 
 
 def draw_axolotl(s, x, y, size=1.0, body=(255, 150, 200), gill=(255, 80, 150), t=0,
@@ -4456,7 +4664,50 @@ def _shrunk(s, f, draw):
     s.blit(small, small.get_rect(center=(32, 32)))
 
 
+# Every ship carries the player's cube icon on top (set each frame by Game.draw).
+SHIP_RIDER = None
+RIDER_AT = {"jet": (31, 15), "axolotl": (19, 20), "custom": (32, 13)}   # (else 33, 20)
+RIDER_SIZE = 36                  # the 64 px cube sprite is drawn this big on a ship
+
+
+class _AsCube:
+    """A player stand-in drawn as a cube (for the ship's rider)."""
+    mode = "cube"
+
+    def __init__(self, p):
+        self._p = p
+
+    def __getattr__(self, name):
+        return getattr(self._p, name)
+
+
 def make_sprite(p, skin=None):
+    rider = (skin or {}).get("rider", SHIP_RIDER)
+    if p.mode == "ship" and rider:
+        hull = make_sprite(p, dict(skin or SKINS["ship"][0], rider=None, no_cube=True))
+        cube = pygame.transform.smoothscale(make_sprite(_AsCube(p), rider),
+                                            (RIDER_SIZE, RIDER_SIZE))
+        cx, cy = RIDER_AT.get((skin or {}).get("style"), (33, 20))
+        s = pygame.Surface((64, 64), pygame.SRCALPHA)
+        s.blit(cube, (cx - RIDER_SIZE // 2, cy - RIDER_SIZE // 2))
+        s.blit(hull, (0, 0))                       # the hull covers the cube's bottom
+        return s
+    if skin and skin["style"] == "custom":           # a player-made pixel skin
+        m = p.mode
+        if m in CUSTOM_BODY_AT:
+            px, x, y = CUSTOM_BODY_AT[m]
+            s = make_sprite(p, dict(skin, style="classic"))
+            if m == "robot":
+                s.fill((0, 0, 0, 0), (17, 8, 31, 34))      # (legs stay, body goes)
+            elif m == "spider":
+                s.fill((0, 0, 0, 0), (17, 17, 30, 21))
+            else:
+                s.fill((0, 0, 0, 0), (20, 24, 26, 24))
+            s.blit(skin_picture(skin["pixels"], skin["a"], skin["b"], px), (x, y))
+            return s
+        s = pygame.Surface((64, 64), pygame.SRCALPHA)
+        s.blit(skin_picture(skin["pixels"], skin["a"], skin["b"], 4), (0, 0))
+        return s
     if skin and skin["style"] == "striped":         # the classic look, with stripes
         base = make_sprite(p, dict(skin, style="classic"))
         a = tuple(skin["a"])
@@ -4495,9 +4746,10 @@ def make_sprite(p, skin=None):
     elif m == "ship":
         pygame.draw.polygon(s, k, [(4, 38), (0, 22), (18, 28)])
         pygame.draw.polygon(s, a, [(6, 37), (3, 26), (15, 29)])
-        pygame.draw.rect(s, k, (22, 10, 22, 22))
-        pygame.draw.rect(s, b, (24, 12, 18, 18))
-        pygame.draw.rect(s, k, (34, 17, 4, 6))
+        if not (skin and skin.get("no_cube")):     # (the player's own cube rides instead)
+            pygame.draw.rect(s, k, (22, 10, 22, 22))
+            pygame.draw.rect(s, b, (24, 12, 18, 18))
+            pygame.draw.rect(s, k, (34, 17, 4, 6))
         pygame.draw.polygon(s, k, [(6, 38), (12, 27), (46, 27), (62, 37), (50, 49), (12, 49)])
         pygame.draw.polygon(s, a, [(9, 38), (14, 30), (45, 30), (57, 37), (48, 46), (14, 46)])
 
@@ -5135,6 +5387,232 @@ def fetch_hardest(out, fresh=False):
             if not isinstance(ranks, list):
                 raise ValueError("hardest_levels.json has no ranks in it")
         out["ranks"] = ranks
+        out["status"] = "ok"
+    except Exception as e:
+        out["err"] = str(e)
+        out["status"] = "error"
+
+
+# --------------------------------------------------------------------------
+# Events: events.json in the repo (AXO and AugmentedMagic plan them on the server's review
+# page).  An event runs from its start date to its end date (both included, the
+# player's own calendar).  Beating its levels while it runs earns its rewards - skins.
+#   {"events": [{"id": "holiday-2026", "name": "Holiday Event", "description": "...",
+#     "start": "2026-12-18", "end": "2027-01-05",
+#     "levels": ["ingame:Snowy Start", "online:candy-cane"],
+#     "rewards": [{"need": 1, "skin": "custom:santa-hat-axo.json"},
+#                 {"need": 0, "skin": "striped_red"},          (need 0 = all its levels)
+#                 {"levels": ["ingame:Snowy Start"], "skin": "custom:snowflake.json"}],
+#     "only_during": true, "yearly": false}]}
+# "skin" is a skin type (every colour of it) or one colour's id.  A reward with "levels"
+# needs those exact levels beaten (instead of any "need" of them).  A main level whose
+# _main_levels.json entry has "event": "<id>" stays hidden until its event starts.
+# "only_during": the event's levels (main and online - built-in ones can't be hidden)
+# can only be played while it's on: hidden before and after.
+# "yearly": it comes back every year on the same dates (beats count again each year;
+# rewards once earned stay).  The EVENTS screen lists events on now, upcoming ones
+# starting within EVENT_SOON_DAYS, and past ones.
+# --------------------------------------------------------------------------
+EVENTS_FILE = "events.json"
+EVENTS_CACHE = os.path.join(DATA_DIR, "events.json")
+EVENTS = []
+
+
+def event_today():
+    """Today's date (the player's computer), as "YYYY-MM-DD"."""
+    return time.strftime("%Y-%m-%d")
+
+
+def _event_date(v):
+    v = str(v or "").strip()
+    try:
+        time.strptime(v, "%Y-%m-%d")
+        return v
+    except ValueError:
+        return None
+
+
+def clean_events(data):
+    """The events in an events.json, made safe (bad ones are skipped)."""
+    out = []
+    evs = data.get("events") if isinstance(data, dict) else None
+    for ev in evs if isinstance(evs, list) else []:
+        if not isinstance(ev, dict):
+            continue
+        start, end = _event_date(ev.get("start")), _event_date(ev.get("end"))
+        levels = [str(r).strip() for r in (ev.get("levels") or [])
+                  if isinstance(r, str) and r.partition(":")[0] in ("ingame", "online")
+                  and r.partition(":")[2].strip()]
+        if not (start and end and start <= end and levels):
+            continue
+        rewards = []
+        for rw in ev.get("rewards") or []:
+            if not isinstance(rw, dict) or not str(rw.get("skin") or "").strip():
+                continue
+            # "levels": beat these exact levels (they must be in the event's list)
+            # instead of any "need" of them
+            only = [str(r).strip() for r in (rw.get("levels") or [])
+                    if isinstance(r, str) and str(r).strip() in levels]
+            try:
+                need = max(0, int(rw.get("need") or 0))
+            except (TypeError, ValueError):
+                continue
+            rw_out = {"need": len(only) if only else (min(need, len(levels)) or len(levels)),
+                      "skin": str(rw["skin"]).strip()}
+            if only:
+                rw_out["levels"] = list(dict.fromkeys(only))
+                rw_out["need"] = len(rw_out["levels"])
+            rewards.append(rw_out)
+        name = " ".join(str(ev.get("name") or "Event").split())[:40]
+        out.append({"id": slugify(str(ev.get("id") or name))[:40], "name": name,
+                    "description": str(ev.get("description") or "")[:200],
+                    "start": start, "end": end, "levels": levels[:20],
+                    "rewards": rewards[:10],
+                    # true: its levels can only be played while the event is on
+                    "only_during": bool(ev.get("only_during")),
+                    # true: it comes back every year on the same dates
+                    "yearly": bool(ev.get("yearly"))})
+    return out
+
+
+EVENT_SOON_DAYS = 30          # upcoming events show on the EVENTS screen this close
+
+
+def _ev_date(v):
+    return datetime.date(*(int(x) for x in v.split("-")))
+
+
+def event_runs(ev, day=None):
+    """Every time the event runs, up to a year after *day*: [(start, end)] as
+    "YYYY-MM-DD".  A yearly event runs on the same dates each year (Feb 29 -> Feb 28)."""
+    day = day or event_today()
+    if not ev.get("yearly"):
+        return [(ev["start"], ev["end"])]
+    s0, e0 = _ev_date(ev["start"]), _ev_date(ev["end"])
+    length, out = e0 - s0, []
+    for y in range(s0.year, _ev_date(day).year + 2):
+        try:
+            st = s0.replace(year=y)
+        except ValueError:                                   # (Feb 29 in a normal year)
+            st = s0.replace(year=y, day=28)
+        out.append((st.isoformat(), (st + length).isoformat()))
+    return out
+
+
+def event_span(ev, day=None):
+    """(start, end) of the run that matters on *day*: the one that's on, else the next one
+    if it starts within EVENT_SOON_DAYS, else the last one that ended, else the first."""
+    day = day or event_today()
+    runs = event_runs(ev, day)
+    for a, b in runs:
+        if a <= day <= b:
+            return a, b
+    nxt = [r for r in runs if r[0] > day]
+    past = [r for r in runs if r[1] < day]
+    if nxt and (event_days(day, nxt[0][0]) <= EVENT_SOON_DAYS or not past):
+        return nxt[0]
+    return past[-1] if past else runs[0]
+
+
+def event_state(ev, day=None):
+    """"active" while it runs, "upcoming" before it first starts, "ended" after a run
+    (a yearly event between two runs is "ended" - its last run is over)."""
+    day = day or event_today()
+    runs = event_runs(ev, day)
+    if any(a <= day <= b for a, b in runs):
+        return "active"
+    return "ended" if any(b < day for a, b in runs) else "upcoming"
+
+
+def event_section(ev, day=None):
+    """Where the EVENTS screen lists it: "now", "upcoming" (starts within
+    EVENT_SOON_DAYS), "past", or None (not shown yet)."""
+    day = day or event_today()
+    st = event_state(ev, day)
+    if st == "active":
+        return "now"
+    a, _ = event_span(ev, day)
+    if a > day and event_days(day, a) <= EVENT_SOON_DAYS:
+        return "upcoming"
+    return "past" if st == "ended" else None
+
+
+def event_run_id(ev, day=None):
+    """Which run beats are saved under: the event's id (a yearly event: id@year)."""
+    if not ev.get("yearly"):
+        return ev["id"]
+    return "%s@%s" % (ev["id"], event_span(ev, day)[0][:4])
+
+
+def reward_text(ev, rw):
+    """What a reward asks for: "Beat Snowy Start", "Beat all 3 levels", "Beat 2 levels"."""
+    if rw.get("levels"):
+        return "Beat " + " + ".join(r.partition(":")[2] for r in rw["levels"])
+    if rw["need"] == len(ev["levels"]) and rw["need"] > 1:
+        return "Beat all %d levels" % rw["need"]
+    return "Beat %d level%s" % (rw["need"], "" if rw["need"] == 1 else "s")
+
+
+def reward_earned(ev, rw, beaten):
+    """beaten(ref) -> was that event level beaten during the event?"""
+    if rw.get("levels"):
+        return all(beaten(r) for r in rw["levels"])
+    return sum(1 for r in ev["levels"] if beaten(r)) >= rw["need"]
+
+
+def reward_count(ev, rw, beaten):
+    """(done, needed) for a reward's progress."""
+    refs = rw.get("levels") or ev["levels"]
+    return min(rw["need"], sum(1 for r in refs if beaten(r))), rw["need"]
+
+
+def closed_event_levels(day=None):
+    """("ingame" names, "online" names) of levels in events that only open during the
+    event and aren't on right now (unless another event that's on has them too)."""
+    shut, open_ = set(), set()
+    for ev in EVENTS:
+        on = event_state(ev, day) == "active"
+        for ref in ev["levels"]:
+            key = (ref.partition(":")[0], ref.partition(":")[2].strip().lower())
+            if on:
+                open_.add(key)
+            elif ev.get("only_during"):
+                shut.add(key)
+    shut -= open_
+    return ({n for k, n in shut if k == "ingame"}, {n for k, n in shut if k == "online"})
+
+
+def event_days(a, b):
+    """Days from date a to date b ("YYYY-MM-DD")."""
+    ta = time.mktime(time.strptime(a, "%Y-%m-%d"))
+    tb = time.mktime(time.strptime(b, "%Y-%m-%d"))
+    return int(round((tb - ta) / 86400))
+
+
+def set_events(data):
+    EVENTS[:] = clean_events(data)
+
+
+def load_cached_events():
+    try:
+        with open(EVENTS_CACHE) as f:
+            set_events(json.load(f))
+    except (OSError, ValueError):
+        pass
+
+
+def fetch_events(out):
+    """Download events.json from the repo (and keep a copy for offline play)."""
+    try:
+        url = "https://raw.githubusercontent.com/%s/%s/%s?t=%d" % (
+            REPO, REPO_BRANCH, EVENTS_FILE, int(time.time()))
+        raw = http_get(url)
+        data = json.loads(raw.decode("utf-8"))
+        clean_events(data)
+        os.makedirs(DATA_DIR, exist_ok=True)
+        with open(EVENTS_CACHE, "wb") as f:
+            f.write(raw)
+        out["data"] = data
         out["status"] = "ok"
     except Exception as e:
         out["err"] = str(e)
@@ -7835,7 +8313,8 @@ DIFF_SORTS = [("all", "NORMAL"), ("easy_first", "EASIEST"), ("hard_first", "HARD
 RECENT_COUNT = 20
 CARD_H, CARD_GAP, CARD_TOP, CARD_X, CARD_W = 68, 8, 104, 50, 860
 HOME_BUTTONS = [("PLAY", (90, 230, 120)), ("BUILD LEVELS", (120, 200, 255)),
-                ("SKINS", (120, 255, 220)), ("SONGS", (255, 150, 230)),
+                ("SKINS", (120, 255, 220)), ("EVENTS", (255, 200, 120)),
+                ("SONGS", (255, 150, 230)),
                 ("SETTINGS", (255, 210, 90)), ("QUIT", (220, 120, 150))]
 SETTING_INFO = [
     ("account", "Account", "Your account name goes on levels you export: \"[Level] by [you]\""),
@@ -7843,6 +8322,8 @@ SETTING_INFO = [
                                                 "this account (nothing is lost)"),
     ("default_practice", "Default game mode", "Mode a level starts in (P still switches it)"),
     ("wave_hold", "Wave controls", "CLICK: each click switches direction   HOLD: hold to go up"),
+    ("wave_anim", "Wave animation", "The wave turns smoothly for a moment (0.5 s) when it "
+                                    "switches direction"),
     ("music", "Music", "Play the songs attached to levels"),
     ("noclip", "Noclip", "Pass through everything and never die"),
     ("warp", "Level warping", "Number keys 1-9 jump to checkpoints (1 = the second one; "
@@ -7852,6 +8333,7 @@ SETTING_INFO = [
     ("fullscreen", "Fullscreen", "F11, Alt+Enter or Ctrl/Cmd+F from anywhere"),
 ]
 SETTING_DEFAULTS = {"accounts_folder": "", "default_practice": False, "wave_hold": False,
+                    "wave_anim": True,
                     "music": True, "noclip": False, "warp": False, "hitboxes": False,
                     "fps": False, "fullscreen": False}
 USERNAME_MAX = 20
@@ -7912,6 +8394,14 @@ class Game:
         self.repo_main = {"status": "loading"}     # main levels from the repo's main_levels/
         self.repo_main_applied = False
         run_bg(fetch_repo_main_levels, self.repo_main)
+        set_custom_skins(read_skin_folder(REPO_SKINS_DIR))   # player-made skins (saved copy)
+        load_cached_events()                                 # events (saved copy)...
+        self.events_dl = {"status": "loading"}               # ...and the newest ones
+        self.events_applied = False
+        run_bg(fetch_events, self.events_dl)
+        self.repo_skins = {"status": "loading"}             # ...and the repo's newest ones
+        self.repo_skins_applied = False
+        run_bg(fetch_repo_skins, self.repo_skins)
         self.move_old_downloads()
         self.other = []
         self.empty_lines = []
@@ -8164,7 +8654,8 @@ class Game:
             ld.author = data.author
             ld.key = "main:" + fn
             ld.base_name = ld.name
-            try:                               # "coins_needed": locked until you have
+            ld.event = str(info.get("event") or "")       # an event's level (hidden until
+            try:                               # "coins_needed": locked until you have    it starts)
                 ld.need_coins = max(0, int(info.get("coins_needed") or 0))   # that many
             except (TypeError, ValueError):    # main-level coins (like Golden Vault)
                 ld.need_coins = 0
@@ -8174,7 +8665,7 @@ class Game:
         return out
 
     def go_admin(self, sel=0):
-        """The MAIN LEVELS screen (AugmentedMagic only)."""
+        """The MAIN LEVELS screen (mods only)."""
         if not self.is_admin():
             self.go_home()
             return
@@ -8499,8 +8990,8 @@ class Game:
                             {"old_password": old, "new_password": new},
                             self.server_user["token"])
             except ServerError as ex:
-                a["err"] = ("This server can't change passwords yet - ask AXO or "
-                            "AugmentedMagic to update it" if ex.status == 404 else str(ex))
+                a["err"] = ("This server can't change passwords yet - ask a mod to "
+                            "update it" if ex.status == 404 else str(ex))
                 a["fields"][0] = ""
                 return
         else:                                   # an account on this computer / the folder
@@ -8852,7 +9343,7 @@ class Game:
                 self.start_level_music()
         else:
             self.go_home()
-            self.sel = 4
+            self.sel = 5
 
     # ---- navigation ---------------------------------------------------------------
     def quit(self):
@@ -8884,7 +9375,8 @@ class Game:
         if d.path is None and d.key in self._mode_cache:
             return self._mode_cache[d.key]
         lv = Level(d)
-        info = ([m for m, _ in lv.sections], len(lv.coins))
+        info = ([m for m, _ in lv.sections], len(lv.coins),
+                [(o.col, o.row) for o in lv.coins])   # (left to right)
         if d.path is None:                    # custom levels can change, don't cache
             self._mode_cache[d.key] = info
         return info
@@ -8895,6 +9387,15 @@ class Game:
     def level_coins(self, d):
         return self.level_info(d)[1]
 
+    def coin_marks(self, d, key=None):
+        """A level card's coins: (how many you have, how many it has, [got each one?]) -
+        the dots show exactly which coins (1st, 2nd, 3rd...) you've collected."""
+        have = {tuple(c) for c in self.save.get((key or d.key) + "#coins", [])
+                if isinstance(c, (list, tuple))}
+        cells = self.level_info(d)[2]
+        flags = [c in have for c in cells]
+        return (sum(flags), len(cells), flags)
+
     def reload_levels(self):
         self.custom = load_custom_levels(LEVEL_DIR)
         self.other = load_custom_levels(OTHER_DIR)
@@ -8903,6 +9404,13 @@ class Game:
         built = self.builtin_levels()
         main_files = self.load_main_levels()
         self.main_by_name = {getattr(d, "base_name", d.name): d for d in main_files}
+        upcoming = {ev["id"] for ev in EVENTS if event_state(ev) == "upcoming"}
+        shut = {ev["id"] for ev in EVENTS if ev.get("only_during")
+                and event_state(ev) != "active"}
+        shut_names, shut_online = closed_event_levels()
+        main_files = [d for d in main_files if getattr(d, "event", "") not in upcoming | shut
+                      and getattr(d, "base_name", d.name).lower() not in shut_names]
+        theirs = [d for d in theirs if not self.online_closed(d.path, d.name, shut_online)]
         main = built + main_files                       # all main levels, by difficulty
         main.sort(key=lambda d: DIFF_ORDER.index(d.difficulty) if d.difficulty in DIFF_ORDER
                   else len(DIFF_ORDER))
@@ -8910,6 +9418,7 @@ class Game:
         by_name = {}
         for d in main + mine + theirs:
             by_name.setdefault(getattr(d, "base_name", d.name), d)
+        self.by_name, self.theirs_defs = by_name, theirs
         ranked, self.rank_entries = [], []
         for r in RANKED_LEVELS:
             if r.get("kind") == "online":         # a level from the repo's levels/ folder
@@ -8923,6 +9432,14 @@ class Game:
                 ranked.append(d)
                 self.rank_entries.append(r)
         self.tab_lists = [main, mine, theirs, main + mine + theirs, ranked, []]  # [] = Online
+
+    @staticmethod
+    def online_closed(path, name, shut_online):
+        """Is this online level (file path / name) one an event has closed?"""
+        stem = os.path.basename(path or "").lower()
+        stem = stem[:-5] if stem.endswith(".json") else stem
+        return bool(shut_online) and (stem in shut_online or (name or "").lower()
+                                      in shut_online)
 
     def level_item(self, d):
         if d.key.startswith("main:"):        # main levels can't be deleted from the list
@@ -8939,18 +9456,18 @@ class Game:
                 upd + (d.blurb,)), "tag": "UPDATE", "col": (255, 200, 60),
                 "modes": self.level_modes(d), "best": self.save.get(d.key, 0),
                 "path": d.path,
-                "coins": (len(self.save.get(d.key + "#coins", [])), self.level_coins(d))}
+                "coins": self.coin_marks(d)}
         need = getattr(d, "need_coins", 0)
         if need and self.coin_count("main") < need:      # (Golden Vault: still locked)
             return {"name": d.title, "sub": "LOCKED  -  collect %d coins in main levels to "
                     "unlock it (you have %d)" % (need, self.coin_count("main")),
                     "tag": "LOCKED", "col": (150, 150, 175), "modes": self.level_modes(d),
                     "best": self.save.get(d.key, 0), "path": d.path,
-                    "coins": (len(self.save.get(d.key + "#coins", [])), self.level_coins(d))}
+                    "coins": self.coin_marks(d)}
         return {"name": d.title, "sub": d.blurb, "tag": d.difficulty,
                 "col": DIFF_COLOR[d.difficulty], "modes": self.level_modes(d),
                 "best": self.save.get(d.key, 0), "path": d.path,
-                "coins": (len(self.save.get(d.key + "#coins", [])), self.level_coins(d))}
+                "coins": self.coin_marks(d)}
 
     def go_select(self, sel=0, tab=None):
         if tab is not None:
@@ -9060,7 +9577,9 @@ class Game:
                    "idle": ("Loading levels from GitHub...", "")}[st]
             return [{"type": "online_msg", "name": msg[0], "sub": msg[1], "tag": "",
                      "col": (150, 160, 200), "modes": [], "best": None}]
-        levels = list(self.online["levels"])
+        shut_online = closed_event_levels()[1]
+        levels = [lv for lv in self.online["levels"]          # (event-only levels: not now)
+                  if not self.online_closed(lv["file"], lv["name"], shut_online)]
         sec = self.online_sec
         sort = self.online_sort
         if self.online_diffs:                  # the checklist: only the ratings ticked
@@ -9115,8 +9634,7 @@ class Game:
                           "modes": [m for m in lv["modes"] if m in ACCENT],
                           # your progress - the same as on the Downloaded Levels tab
                           "best": best if (have or best) else None,
-                          "coins": (len(self.save.get(key + "#coins", [])),
-                                    min(MAX_COINS, int(lv.get("coins", 0) or 0)))
+                          "coins": self.online_coin_marks(lv, key)
                           if (have or best) else None})
         if not items:
             if self.online_diffs:
@@ -9328,6 +9846,15 @@ class Game:
         self.say("Downloaded %s" % lv["name"])
         self.go_select(i, RANKS_TAB)
         self.list_activate(i)
+
+    def online_coin_marks(self, lv, key):
+        """coin_marks for an Online-tab card (from your downloaded copy, if you have it)."""
+        d = next((t for t in getattr(self, "theirs_defs", []) if t.path
+                  and os.path.basename(t.path) == lv["file"]), None)
+        if d is not None:
+            return self.coin_marks(d, key)
+        return (len(self.save.get(key + "#coins", [])),
+                min(MAX_COINS, int(lv.get("coins", 0) or 0)))
 
     def find_online(self, ident):
         """An online level named in the hardest-levels list ("online:<file or name>"):
@@ -9564,8 +10091,8 @@ class Game:
         self.say("Uploaded \"%s\" - an admin will review it before it's added" % data.name)
 
     def upload_to_server(self, it):
-        """Send a level to the Python Dash server.  It waits there until AXO or
-        AugmentedMagic look at it; the ones they approve are put in the GitHub repo."""
+        """Send a level to the Python Dash server.  It waits there until a mod
+        (AXO or AugmentedMagic) looks at it; the ones they approve are put in the GitHub repo."""
         if not self.server_user:
             self.say("Sign in first so your upload is sent under your name")
             return
@@ -9585,7 +10112,7 @@ class Game:
                 return
             try:
                 server_call("POST", "/api/levels/submit", body, token, timeout=120)
-                self.say("Uploaded \"%s\" - AXO or AugmentedMagic will review it" % data.name)
+                self.say("Uploaded \"%s\" - a mod will review it" % data.name)
             except ServerError as ex:
                 if ex.status == 0 and SUBMIT_DIR:     # every server is off: shared folder
                     try:
@@ -9631,7 +10158,7 @@ class Game:
         levels = [lv for lv in o.get("levels") or [] if bool(lv.get("main")) == main]
         if st != "ok" or not levels:
             none = (("None of your levels are main levels yet",
-                     "AXO or AugmentedMagic can make an online level of yours a main level")
+                     "A mod can make an online level of yours a main level")
                     if main else ("You don't have any levels online yet",
                                   "Upload one with U on the BUILD LEVELS screen"))
             msg = {"loading": ("Asking the server for your levels...", ""),
@@ -9700,7 +10227,7 @@ class Game:
             return ("YES  -  v%s -> v%d.0" % (v, a + 1) if f["major"]
                     else "no  -  v%s -> v%d.%d" % (v, a, b + 1))
         if f["info"].get("main"):
-            return "(a main level's difficulty is set by AXO / AugmentedMagic)"
+            return "(a main level's difficulty is set by a mod)"
         return "No request" if not f["req"] else MAIN_DIFFICULTIES[f["req"] - 1]
 
     def ol_change(self, key, d):
@@ -9756,7 +10283,7 @@ class Game:
         def send():
             try:
                 r = server_call("POST", "/api/my_levels/update", body, token, timeout=120)
-                f["result"] = (True, "Sent! AXO or AugmentedMagic will check it"
+                f["result"] = (True, "Sent! A mod will check it"
                                + ("  (it'll be v%s)" % r["version"]
                                   if r.get("version") != info.get("version") else ""))
             except ServerError as ex:
@@ -10041,6 +10568,7 @@ class Game:
 
     def start_level(self, idx, from_online=False):
         self.play_from_online = from_online
+        self.play_from_events = False
         self.level_idx = idx
         self.practice = self.settings["default_practice"]
         self.playtest = False
@@ -10068,6 +10596,10 @@ class Game:
         self.stop_music()
         if self.playtest:
             self.state = "editor"
+        elif getattr(self, "play_from_events", False):   # back to EVENTS
+            self.play_from_events = False
+            self.state = "events"
+            self.reload_levels()
         elif self.play_from_online:           # back to the Online tab, where you were
             self.play_from_online = False
             self.online_typing = False
@@ -10351,14 +10883,18 @@ class Game:
             self.editor.handle(e)
         elif st == "skins":
             self.skins_event(e)
+        elif st == "skindesign":
+            self.designer_event(e)
+        elif st == "events":
+            self.events_event(e)
         elif st == "account":
             self.account_event(e)
         else:
             self.play_event(e)
 
     def home_rect(self, i):
-        r = pygame.Rect(0, 0, 340, 42)
-        r.midtop = (W // 2, 188 + i * 48)
+        r = pygame.Rect(0, 0, 340, 38)
+        r.midtop = (W // 2, 184 + i * 42)
         return r
 
     def home_activate(self, i):
@@ -10369,10 +10905,12 @@ class Game:
         elif i == 2:
             self.open_skins()
         elif i == 3:
+            self.open_events()
+        elif i == 4:
             if self.open_folder(MUSIC_DIR):
                 self.say("Put .mp3 / .ogg / .wav files in this folder, then pick them "
                          "in the editor with SONGS")
-        elif i == 4:
+        elif i == 5:
             self.open_settings("home")
         else:
             self.quit()
@@ -10389,6 +10927,11 @@ class Game:
 
     def home_event(self, e):
         n = len(HOME_BUTTONS)
+        if (e.type == pygame.MOUSEBUTTONDOWN and e.button == 1
+                and self.event_banner()[0].collidepoint(e.pos)) or (
+                e.type == pygame.KEYDOWN and e.key == pygame.K_e):
+            self.open_events()
+            return
         if e.type == pygame.MOUSEBUTTONDOWN and e.button == 1:
             for key, r in self.account_buttons().items():
                 if r.collidepoint(e.pos):
@@ -10993,6 +11536,26 @@ class Game:
             self._mode_cache.clear()
             if self.state == "select" and self.tab != ONLINE_TAB:
                 self.go_select(self.sel)
+        if self.events_dl["status"] == "ok" and not self.events_applied:
+            self.events_applied = True        # events.json arrived
+            set_events(self.events_dl["data"])
+            if self.state == "events":
+                self.ev_sel = min(getattr(self, "ev_sel", 0), max(0, len(EVENTS) - 1))
+        if self.repo_skins["status"] == "ok" and not self.repo_skins_applied:
+            self.repo_skins_applied = True    # player-made skins from the repo arrived
+            set_custom_skins(read_skin_folder(REPO_SKINS_DIR))
+            if self.state == "skins":
+                self.set_skin_mode(self.skin_mode)
+            before = getattr(self, "skins_reloading", None)
+            if before is not None:            # (the player pressed RELOAD)
+                self.skins_reloading = None
+                n = custom_skin_types() - before
+                self.say("%d new skin%s!" % (n, "" if n == 1 else "s") if n > 0 else
+                         "Skins are up to date")
+        if self.repo_skins["status"] == "error" and getattr(self, "skins_reloading", None) \
+                is not None:
+            self.skins_reloading = None
+            self.say("Couldn't reach GitHub - showing the skins you have")
         if self.toast_t > 0:
             self.toast_t -= 1
         if self.state == "admin":             # notice files dropped into the folder
@@ -11057,12 +11620,18 @@ class Game:
                 self.record_best(100)
                 self.record_coins()
                 self.check_top1()
+                self.note_event_beat(self.levels[self.level_idx])
                 new = [(m, sk) for m in MODE_ORDER for sk in SKINS[m]
                        if (m, sk["id"]) in locked and self.skin_unlocked(sk)]
                 self.new_unlocks = new
                 if new:
-                    self.say("Unlocked: " + ", ".join("%s (%s)" % (sk["name"], m)
-                                                      for m, sk in new) + " - see SKINS")
+                    groups = {}                   # (one entry per skin type, not per colour)
+                    for m, sk in new:
+                        groups.setdefault((m, sk["type"]), []).append(sk)
+                    self.say("Unlocked: " + ", ".join(
+                        "%s (%s)" % (g[0]["name"], m) if len(g) == 1 else
+                        "%s (%s, %d colours)" % (g[0]["type_name"], m, len(g))
+                        for (m, _), g in groups.items()) + " - see SKINS")
 
     # ---- drawing: shared pieces -----------------------------------------------------
     def col(self, c):
@@ -11214,7 +11783,17 @@ class Game:
         wt = self.small.render(who, True, (190, 200, 235))
         last = max(r.right for r in self.account_buttons().values())
         s.blit(wt, (last + 12, 16))
-        hint = self.small.render("UP/DOWN + ENTER, or click      F11: fullscreen", True,
+        r, lines, colr = self.event_banner()                 # EVENTS
+        hov = r.collidepoint((mx, my))
+        pulse = 2 + (self.menu_t // 20) % 2 if lines[0].startswith("EVENT ON") else 2
+        pygame.draw.rect(s, (34, 40, 80) if hov else (16, 19, 42), r, border_radius=12)
+        pygame.draw.rect(s, colr, r, pulse + (1 if hov else 0), border_radius=12)
+        for j, ln in enumerate(lines):
+            f = self.font if j == 0 else self.small
+            lt = f.render(ln if f.size(ln)[0] < r.w - 10 else ln[:18] + "...", True,
+                          colr if j == 0 else (220, 225, 245))
+            s.blit(lt, (r.centerx - lt.get_width() // 2, r.y + 6 + j * 19))
+        hint = self.small.render("UP/DOWN + ENTER, or click   E: events   F11: fullscreen", True,
                                  (110, 120, 170))
         s.blit(hint, (W // 2 - hint.get_width() // 2, H - 26))
         ver = self.small.render("v" + GAME_VERSION, True, (110, 120, 170))
@@ -11339,12 +11918,14 @@ class Game:
                                 rect.centery - bt.get_height() // 2))
             coins = it.get("coins")
             if coins and coins[1]:
-                got, tot = coins
+                got, tot = coins[:2]
+                flags = coins[2] if len(coins) > 2 else [k < got for k in range(tot)]
                 cx0 = r.right - 210 - tot * 18
-                for k in range(tot):
+                for k in range(tot):                 # (in the order they come in the level)
                     cc = (cx0 + k * 18, r.y + ch - 27)
-                    pygame.draw.circle(s, (255, 205, 50) if k < got else (60, 60, 80), cc, 7)
-                    pygame.draw.circle(s, (255, 250, 200) if k < got else (110, 110, 140), cc,
+                    on = flags[k] if k < len(flags) else False
+                    pygame.draw.circle(s, (255, 205, 50) if on else (60, 60, 80), cc, 7)
+                    pygame.draw.circle(s, (255, 250, 200) if on else (110, 110, 140), cc,
                                        7, 1)
             best = it["best"]
             if best is not None:
@@ -11385,6 +11966,8 @@ class Game:
 
     # ---- drawing: gameplay -----------------------------------------------------------
     def draw(self):
+        global SHIP_RIDER
+        SHIP_RIDER = self.skin_for("cube")         # (every ship carries your cube icon)
         st = self.state
         if st != "play":                  # menus are drawn without the level camera
             self.camy, self.view_ceil, self.tints = 0.0, CEIL, {}
@@ -11392,7 +11975,7 @@ class Game:
             self.draw_home()
             return
         if st == "admin":
-            self.draw_list("MAIN LEVELS", "AugmentedMagic only: rename, re-rate or hide any main "
+            self.draw_list("MAIN LEVELS", "Mod only: rename, re-rate or hide any main "
                            "level - and add new ones through the folder",
                            "ENTER / click: set up    ESC: back")
             return
@@ -11435,6 +12018,12 @@ class Game:
         if st == "skins":
             self.draw_skins()
             return
+        if st == "skindesign":
+            self.draw_designer()
+            return
+        if st == "events":
+            self.draw_events()
+            return
         if st == "account":
             self.draw_account()
             return
@@ -11444,11 +12033,11 @@ class Game:
         if st == "myonline":
             if self.my_kind == "main":
                 self.draw_list("MY MAIN LEVELS", "your levels that are main levels - every "
-                               "change is checked by AXO or AugmentedMagic first",
+                               "change is checked by a mod first",
                                "ENTER / click: view and change   R: refresh   ESC: back")
             else:
                 self.draw_list("MY ONLINE LEVELS", "your levels that are online now - every "
-                               "change is checked by AXO or AugmentedMagic first",
+                               "change is checked by a mod first",
                                "ENTER / click: view and change   R: refresh   ESC: back")
             return
         if st == "olform":
@@ -11575,9 +12164,9 @@ class Game:
                         spr = pygame.transform.rotozoom(spr, 0, 0.7)
                     if pl.mode in FLIPPABLE and pl.g == -1:
                         spr = pygame.transform.flip(spr, False, True)
-                    ang = pl.angle()
-                    if abs(ang) > 0.01:
-                        spr = pygame.transform.rotozoom(spr, ang, 1.0)
+                    ang, zm = pl.angle(), pl.zoom()
+                    if abs(ang) > 0.01 or zm != 1.0:
+                        spr = pygame.transform.rotozoom(spr, ang, zm)
                     s.blit(spr, spr.get_rect(center=(int(pl.x - cam), int(pl.y + camy))))
                     if self.show_hitboxes:
                         self.hitbox_queue.append(((0, 255, 0), "rect",
@@ -11649,6 +12238,12 @@ class Game:
 
     def skin_unlocked(self, sk):
         u = sk["unlock"]
+        got = self.save.get("__unlocks__")
+        if isinstance(got, dict) and (got.get("reward:" + sk["id"])
+                                      or got.get("reward:" + sk["type"])):
+            return True                       # an event reward
+        if isinstance(u, str) and u.split(":")[0] == "EVENT":
+            return False                      # only from an event
         if u == "TOP1":
             return self.crown_earned()
         need = coin_unlock(u)
@@ -11733,7 +12328,23 @@ class Game:
             return int(any(self.ranked_beaten(r) for r in RANKED_LEVELS[:n])), 1
         if kind == "UPLOADS":
             return self.my_upload_count(), int(arg)
+        if kind == "ONLINE":
+            return len(self.online_beaten()), int(arg)
+        if kind == "online":
+            found = self.find_online(arg.strip()) if hasattr(self, "other") else None
+            return int(bool(found) and self.save.get("other:" + found["file"], 0) >= 100), 1
         return 0, 1
+
+    def online_beaten(self):
+        """Save keys of online levels you've beaten - not ones you made yourself."""
+        me = account_key(self.account) if self.account else None
+        mine = {"other:" + os.path.basename(d.path or "") for d in getattr(self, "other", [])
+                if me and account_key(getattr(d, "author", "") or "") == me}
+        online = {lv["file"] for lv in self.online.get("levels", [])
+                  if lv.get("author") and me and account_key(lv["author"]) == me} \
+            if self.online.get("status") == "ok" else set()
+        return {k for k in self.beaten_keys() if k.startswith("other:") and k not in mine
+                and k[6:] not in online}
 
     def task_text(self, task):
         """What a task asks, with your progress."""
@@ -11753,6 +12364,13 @@ class Game:
                 return "Have %s of your levels online - sign in first" % arg
             return "Have %s of your levels online (now: %d)" % (arg, min(have, need))   # (also
             #                                                   counts your main levels)
+        if kind == "ONLINE":
+            return "Beat %s online level%s (you've beaten %d)" % (arg, plural,
+                                                                  min(have, need))
+        if kind == "online":
+            found = self.find_online(arg.strip()) if hasattr(self, "other") else None
+            return "Beat %s on the Online tab to unlock it" % (
+                found["name"] if found else arg.strip())
         return task
 
     def coin_count(self, kind):
@@ -11847,6 +12465,17 @@ class Game:
     def unlock_hint(self, sk):
         """How to unlock a skin, e.g. "Beat Sky High to unlock it"."""
         u = sk["unlock"]
+        for ev in EVENTS:                     # a reward in an event that isn't over
+            for rw in ev["rewards"]:
+                if rw["skin"] in (sk["id"], sk["type"]) and event_state(ev) != "ended":
+                    txt = reward_text(ev, rw)
+                    if event_state(ev) == "upcoming" and rw.get("levels"):
+                        txt = "Beat level " + " + ".join(str(ev["levels"].index(x) + 1)
+                                                         for x in rw["levels"])
+                    return "Event reward: %s in the %s (see EVENTS)" % (
+                        txt[0].lower() + txt[1:], ev["name"])
+        if isinstance(u, str) and u.split(":")[0] == "EVENT":
+            return "An event reward - it comes back in a future event"
         if u == "TOP1":
             return "Beat the Top 1 demon (now: %s) to unlock it" % (
                 TOP_DEMONS[0] if TOP_DEMONS else "none")
@@ -11871,17 +12500,67 @@ class Game:
     def skin_tab_rect(self, i):
         return pygame.Rect(24 + i * 114, 96, 108, 30)
 
+    SKIN_TYPES_SHOWN = 5             # type cards in view at once (more: they scroll)
+
+    def skin_type_off(self, n):
+        """The first type card in view, keeping the highlighted one in view."""
+        vis = min(n, self.SKIN_TYPES_SHOWN)
+        off = getattr(self, "_skin_off", 0)
+        off = min(max(off, self.skin_type - vis + 1), self.skin_type)
+        self._skin_off = max(0, min(off, n - vis))
+        return self._skin_off
+
     def skin_type_rect(self, i, n):
-        """The skin type cards (Default, Grin, ...), centred in a row."""
+        """The skin type cards (Default, Grin, ...), centred in a row (scrolling when
+        there are more than fit)."""
         w, gap = 150, 12
-        x0 = (W - (n * w + (n - 1) * gap)) // 2
-        return pygame.Rect(x0 + i * (w + gap), 140, w, 122)
+        vis = min(n, self.SKIN_TYPES_SHOWN)
+        j = i - self.skin_type_off(n)
+        if not 0 <= j < vis:
+            return pygame.Rect(-1000, 140, w, 122)          # (scrolled out of view)
+        x0 = (W - (vis * w + (vis - 1) * gap)) // 2
+        return pygame.Rect(x0 + j * (w + gap), 140, w, 122)
+
+    def skin_credit(self, sk):
+        """"by AXO" for a player-made skin ("Your skin" for the player who made it)."""
+        c = sk.get("creator") or ""
+        if not c:
+            return ""
+        mine = self.account and " ".join(c.lower().split()) == " ".join(
+            str(self.account).lower().split())
+        return ("Your skin - by %s" if mine else "by %s") % c
+
+    CREATE_SKIN_BTN = pygame.Rect(W - 346, 12, 140, 36)
+    RELOAD_SKIN_BTN = pygame.Rect(W - 196, 12, 140, 36)
+
+    def reload_skins(self):
+        """Download the repo's skins again (new player-made skins show up straight away)."""
+        if self.repo_skins.get("status") == "loading":
+            self.say("Already checking for new skins...")
+            return
+        self.skins_reloading = custom_skin_types()
+        self.repo_skins = {"status": "loading"}
+        self.repo_skins_applied = False
+        run_bg(fetch_repo_skins, self.repo_skins)
+        self.say("Checking for new skins...")
+
+    SKIN_COLORS_PER_ROW = 7
+
+    def skin_color_rows(self, n):
+        return max(1, -(-n // self.SKIN_COLORS_PER_ROW))
 
     def skin_color_rect(self, i, n):
-        """The colour options of the highlighted type, centred under the cards."""
+        """The colour options of the highlighted type, centred under the cards (in two
+        rows, a bit shorter, when there are more than fit in one)."""
         w, gap = 120, 10
-        x0 = (W - (n * w + (n - 1) * gap)) // 2
-        return pygame.Rect(x0 + i * (w + gap), 278, w, 40)
+        rows = self.skin_color_rows(n)
+        per = -(-n // rows)                          # (rows as even as possible)
+        row, k = divmod(i, per)
+        in_row = min(per, n - row * per)
+        x0 = (W - (in_row * w + (in_row - 1) * gap)) // 2
+        if rows == 1:
+            return pygame.Rect(x0 + k * (w + gap), 278, w, 40)
+        return pygame.Rect(x0 + k * (w + gap), 274 + row * 38, w, 34)
 
     def skin_pick(self, mode, type_i):
         """The colour to highlight in a type: the equipped one, else the first unlocked."""
@@ -11943,11 +12622,23 @@ class Game:
                 self.equip_skin()
             elif pygame.K_1 <= k <= pygame.K_8:
                 self.set_skin_mode(k - pygame.K_1)
+            elif k == pygame.K_c:
+                self.open_designer()
+            elif k == pygame.K_r:
+                self.reload_skins()
+        elif e.type == pygame.MOUSEWHEEL:
+            self.set_skin_type(max(0, min(len(types) - 1, self.skin_type - e.y + e.x)))
         elif e.type == pygame.MOUSEMOTION:
             for i in range(len(types)):
                 if self.skin_type_rect(i, len(types)).collidepoint(e.pos) and i != self.skin_type:
                     self.set_skin_type(i)
         elif e.type == pygame.MOUSEBUTTONDOWN and e.button == 1:
+            if self.CREATE_SKIN_BTN.collidepoint(e.pos):
+                self.open_designer()
+                return
+            if self.RELOAD_SKIN_BTN.collidepoint(e.pos):
+                self.reload_skins()
+                return
             for i in range(len(MODE_ORDER)):
                 if self.skin_tab_rect(i).collidepoint(e.pos):
                     self.set_skin_mode(i)
@@ -11962,6 +12653,704 @@ class Game:
                     self.skin_color = i
                     self.equip_skin()
                     return
+
+    # ---- EVENTS: limited-time levels with skin rewards ------------------------------------
+    def event_level(self, ref):
+        """The level an event names ("ingame:<name>" / "online:<file or name>"), or None
+        (an online level that isn't downloaded yet)."""
+        if not hasattr(self, "by_name"):
+            self.reload_levels()
+        kind, _, name = ref.partition(":")
+        name = name.strip()
+        if kind == "online":
+            found = self.find_online(name)
+            return next((t for t in self.theirs_defs if found and t.path
+                         and os.path.basename(t.path) == found["file"]), None)
+        d = self.by_name.get(name)
+        if d is None:
+            d = next((v for k, v in self.by_name.items() if k.lower() == name.lower()), None)
+        return d
+
+    def event_ref_matches(self, ref, d):
+        kind, _, name = ref.partition(":")
+        name = name.strip().lower()
+        if kind == "online":
+            if not d.key.startswith("other:") or not d.path:
+                return False
+            found = self.find_online(name)
+            return (bool(found) and os.path.basename(d.path) == found["file"]) \
+                or d.name.lower() == name
+        return getattr(d, "base_name", d.name).lower() == name and not d.key.startswith(
+            ("custom:", "other:"))
+
+    def event_beaten(self, ev, ref):
+        u = self.save.get("__unlocks__")
+        return isinstance(u, dict) and bool(u.get("event:%s:%s" % (event_run_id(ev), ref)))
+
+    def event_count(self, ev):
+        return sum(1 for r in ev["levels"] if self.event_beaten(ev, r))
+
+    def event_reward_skin(self, ref):
+        """(mode, skin) for a reward's skin id or skin type, or None."""
+        for m in MODE_ORDER:
+            for sk in SKINS[m]:
+                if ref in (sk["id"], sk["type"]):
+                    return m, sk
+        return None
+
+    def note_event_beat(self, d):
+        """You beat a level (a run that counts): if a running event has it, mark it and
+        hand out the rewards you've now earned."""
+        if self.practice or self.playtest or self.assisted:
+            return
+        got = []
+        u = self.save.get("__unlocks__")
+        u = dict(u) if isinstance(u, dict) else {}
+        for ev in EVENTS:
+            if event_state(ev) != "active":
+                continue
+            for ref in ev["levels"]:
+                if self.event_ref_matches(ref, d):
+                    u["event:%s:%s" % (event_run_id(ev), ref)] = True
+            beaten = lambda r, ev=ev: bool(u.get("event:%s:%s" % (event_run_id(ev), r)))
+            for rw in ev["rewards"]:
+                if reward_earned(ev, rw, beaten) and not u.get("reward:" + rw["skin"]):
+                    u["reward:" + rw["skin"]] = True
+                    got.append(rw["skin"])
+        if u != self.save.get("__unlocks__"):
+            self.save["__unlocks__"] = u
+            write_save(self.save)
+        return got
+
+    def sorted_events(self):
+        """The events the EVENTS screen shows: on now, upcoming (soonest first), then
+        past (latest first).  Upcoming ones more than EVENT_SOON_DAYS away aren't shown."""
+        order = {"now": 0, "upcoming": 1, "past": 2}
+        shown = [(event_section(ev), event_span(ev), ev) for ev in EVENTS]
+        shown = [x for x in shown if x[0]]
+        return [ev for sec, span, ev in sorted(
+            shown, key=lambda x: (order[x[0]], x[1][0] if x[0] != "past"
+                                  else str(99999999 - int(x[1][1].replace("-", "")))))]
+
+    def open_events(self):
+        self.state = "events"
+        self.ev_sel = 0
+        self.reload_levels()
+        if any(r.startswith("online:") for ev in EVENTS for r in ev["levels"]):
+            self.fetch_online()
+
+    EV_SECTIONS = {"now": ("ON NOW", (120, 240, 150)), "upcoming": ("UPCOMING", (255, 220, 110)),
+                   "past": ("PAST EVENTS", (160, 165, 200))}
+
+    def ev_tab_rect(self, i, n):
+        """Tab i of the event tabs, in groups (on now / upcoming / past) with a gap
+        between groups."""
+        secs = [event_section(ev) for ev in self.sorted_events()]
+        if len(secs) != n:
+            secs = ["now"] * n
+        gaps = sum(1 for k in range(1, n) if secs[k] != secs[k - 1])
+        w = max(60, min(190, (W - 40 - gaps * 26) // max(1, n) - 8))
+        total = n * (w + 8) - 8 + gaps * 26
+        x = W // 2 - total // 2 + i * (w + 8) + 26 * sum(
+            1 for k in range(1, i + 1) if secs[k] != secs[k - 1])
+        return pygame.Rect(x, 94, w, 30)
+
+    def ev_level_rect(self, i):
+        return pygame.Rect(30, 262 + i * 42, 440, 38)
+
+    def ev_reward_rect(self, i, n=1):
+        if n > 6:                                  # (up to 8 rewards, smaller still)
+            return pygame.Rect(492, 260 + i * 31, 440, 29)
+        if n > 4:                                  # (up to 6 rewards, a bit smaller)
+            return pygame.Rect(492, 262 + i * 42, 440, 38)
+        return pygame.Rect(492, 262 + i * 56, 440, 50)
+
+    def play_event_level(self, ev, ref):
+        if event_state(ev) == "upcoming":
+            self.say("This level unlocks when the event starts")
+            return
+        if event_state(ev) == "ended" and ev.get("only_during"):
+            self.say("This level closed when the event ended")
+            return
+        d = self.event_level(ref)
+        if d is None:
+            self.say("Get %s from the Online tab first" % ref.partition(":")[2])
+            return
+        need = getattr(d, "need_coins", 0)
+        if need and self.coin_count("main") < need:
+            self.say("%s is locked - collect %d coins in main levels" % (d.name, need))
+            return
+        self.go_select(0, 3)                          # (All Levels: every level is there)
+        i = next((k for k, t in enumerate(self.levels) if t.key == d.key), None)
+        if i is None:
+            self.say("Couldn't find %s" % d.name)
+            self.state = "events"
+            return
+        self.start_level(i)
+        self.play_from_events = True
+
+    def events_event(self, e):
+        evs = self.sorted_events()
+        ev = evs[min(self.ev_sel, len(evs) - 1)] if evs else None
+        if e.type == pygame.KEYDOWN:
+            if e.key == pygame.K_ESCAPE:
+                self.go_home()
+                self.sel = 3
+            elif e.key in (pygame.K_LEFT, pygame.K_a, pygame.K_TAB) and evs:
+                self.ev_sel = (self.ev_sel - 1) % len(evs)
+            elif e.key in (pygame.K_RIGHT, pygame.K_d) and evs:
+                self.ev_sel = (self.ev_sel + 1) % len(evs)
+            elif ev and pygame.K_1 <= e.key <= pygame.K_9:
+                k = e.key - pygame.K_1
+                if k < len(ev["levels"]):
+                    self.play_event_level(ev, ev["levels"][k])
+        elif e.type == pygame.MOUSEBUTTONDOWN and e.button == 1 and ev:
+            for i in range(len(evs)):
+                if self.ev_tab_rect(i, len(evs)).collidepoint(e.pos):
+                    self.ev_sel = i
+                    return
+            for i, ref in enumerate(ev["levels"][:6]):
+                if self.ev_level_rect(i).collidepoint(e.pos):
+                    self.play_event_level(ev, ref)
+                    return
+
+    def draw_events(self):
+        s = self.screen
+        self.draw_menu_bg()
+        t = self.big.render("EVENTS", True, (255, 255, 255))
+        s.blit(t, (W // 2 - t.get_width() // 2, 12))
+        evs = self.sorted_events()
+        mx, my = pygame.mouse.get_pos()
+        if not evs:
+            m = self.mid.render("No events right now - check back soon!", True,
+                                (200, 205, 235))
+            s.blit(m, (W // 2 - m.get_width() // 2, 240))
+        else:
+            self.ev_sel = min(self.ev_sel, len(evs) - 1)
+            secs = [event_section(e2) for e2 in evs]
+            for i, sec in enumerate(secs):                 # section names over the tabs
+                if i == 0 or secs[i - 1] != sec:
+                    label, lc = self.EV_SECTIONS[sec]
+                    r = self.ev_tab_rect(i, len(evs))
+                    s.blit(self.tiny.render(label, True, lc), (r.x + 2, r.y - 17))
+            if evs:
+                for i, e2 in enumerate(evs):
+                    r = self.ev_tab_rect(i, len(evs))
+                    on = i == self.ev_sel
+                    pygame.draw.rect(s, (40, 46, 90) if on else (16, 19, 42), r,
+                                     border_radius=8)
+                    pygame.draw.rect(s, (255, 230, 90) if on else (60, 68, 120), r,
+                                     3 if on else 2, border_radius=8)
+                    nf = self.small if self.small.size(e2["name"])[0] < r.w - 8 else self.tiny
+                    nt = nf.render(e2["name"], True, (255, 255, 255))
+                    s.blit(nt, nt.get_rect(center=r.center))
+            ev = evs[self.ev_sel]
+            st, today = event_state(ev), event_today()
+            ev_start, ev_end = event_span(ev)
+            if st == "ended" and ev_start > today:
+                st = "upcoming"            # (a yearly event coming back soon)
+            nice = lambda d: time.strftime("%b %d", time.strptime(d, "%Y-%m-%d")).replace(
+                " 0", " ")
+            if st == "active":
+                left = event_days(today, ev_end)
+                when = "ON NOW - %s (%s)" % ("last day!" if left == 0 else "ends in %d day%s"
+                                            % (left, "" if left == 1 else "s"), nice(ev_end))
+                col = (120, 240, 150)
+            elif st == "upcoming":
+                n = event_days(today, ev_start)
+                when = "Starts in %d day%s (%s - %s)" % (n, "" if n == 1 else "s",
+                                                         nice(ev_start), nice(ev_end))
+                col = (255, 220, 110)
+            else:
+                when = ("Ended %s - its levels and rewards are over" if ev.get("only_during")
+                        else "Ended %s - its levels stay, but rewards are over") % (
+                    nice(ev_end) + (" " + ev_end[:4] if ev_end[:4] != today[:4] else ""))
+                col = (160, 165, 200)
+            if ev.get("yearly"):
+                when += "   - every year"
+            nt = self.mid.render(ev["name"], True, (255, 255, 255))
+            s.blit(nt, (30, 136))
+            s.blit(self.font.render(when, True, col), (32, 176))
+            about = ev["description"][:110]
+            if ev.get("only_during") and st != "ended":
+                about = (about + "   " if about else "") + "(levels only open during the event)"
+            if about:
+                s.blit(self.small.render(about[:140], True, (170, 178, 220)), (32, 204))
+            n = self.event_count(ev)
+            s.blit(self.font.render("Levels  (%d of %d beaten during the event)" % (
+                n, len(ev["levels"])), True, (220, 225, 245)), (30, 234))
+            for i, ref in enumerate(ev["levels"][:6]):
+                r = self.ev_level_rect(i)
+                d = self.event_level(ref)
+                done = self.event_beaten(ev, ref)
+                hov = r.collidepoint((mx, my))
+                pygame.draw.rect(s, (34, 40, 80) if hov else (16, 19, 42), r, border_radius=8)
+                pygame.draw.rect(s, (120, 240, 150) if done else (60, 68, 120), r, 2,
+                                 border_radius=8)
+                if st == "upcoming":
+                    label, diff = "???", ""
+                elif st == "ended" and ev.get("only_during"):
+                    label, diff = (d.name if d else ref.partition(":")[2]) + "  (closed)", ""
+                else:
+                    label = d.name if d else ref.partition(":")[2] + "  (download it)"
+                    diff = getattr(d, "difficulty", "") if d else ""
+                s.blit(self.font.render("%d. %s" % (i + 1, label), True, (255, 255, 255)),
+                       (r.x + 12, r.y + 10))
+                tag = "BEATEN" if done else diff
+                if tag:
+                    tc = (120, 240, 150) if done else DIFF_COLOR.get(diff, (200, 200, 220))
+                    tt = self.small.render(tag, True, tc)
+                    s.blit(tt, (r.right - tt.get_width() - 12, r.y + 11))
+            s.blit(self.font.render("Rewards", True, (220, 225, 245)), (492, 234))
+            dummy = Player()
+            dummy.anim, dummy.on_ground = self.menu_t, True
+            n_rw = min(8, len(ev["rewards"]))
+            small = n_rw > 4
+            tiny = n_rw > 6
+            for i, rw in enumerate(ev["rewards"][:8]):
+                r = self.ev_reward_rect(i, n_rw)
+                found = self.event_reward_skin(rw["skin"])
+                u = self.save.get("__unlocks__")
+                earned = isinstance(u, dict) and bool(u.get("reward:" + rw["skin"]))
+                pygame.draw.rect(s, (16, 19, 42), r, border_radius=8)
+                pygame.draw.rect(s, (255, 220, 90) if earned else (60, 68, 120), r, 2,
+                                 border_radius=8)
+                if found:
+                    m, sk = found
+                    dummy.mode = m
+                    sz = 26 if tiny else 34 if small else 44
+                    spr = pygame.transform.smoothscale(make_sprite(dummy, sk), (sz, sz))
+                    s.blit(spr, (r.x + 6, r.y + 2))
+                    title = "%s  (%s)" % (sk["type_name"] if sk["type"] == rw["skin"]
+                                          else sk["name"], m)
+                    credit = self.skin_credit(sk)
+                else:
+                    title, credit = rw["skin"] + "  (coming soon)", ""
+                if tiny:                              # (one line: skin - what to beat)
+                    title += "  -  " + (reward_text(ev, rw) if not (
+                        st == "upcoming" and rw.get("levels")) else "Beat level " + " + ".join(
+                        str(ev["levels"].index(x) + 1) for x in rw["levels"]))
+                s.blit((self.small if small else self.font).render(title, True, (255, 255, 255)),
+                       (r.x + (40 if tiny else 58), r.y + (6 if tiny else 3 if small else 6)))
+                need = reward_text(ev, rw)
+                if st == "upcoming" and rw.get("levels"):      # (names stay a surprise)
+                    need = "Beat level " + " + ".join(str(ev["levels"].index(x) + 1)
+                                                      for x in rw["levels"])
+                status = ("EARNED" if earned else "%d / %d" % reward_count(
+                    ev, rw, lambda r, ev=ev: self.event_beaten(ev, r))
+                          if st != "ended" else "missed")
+                if not tiny:
+                    s.blit(self.small.render(need + ("   " + credit if credit else ""), True,
+                                             (170, 178, 220)),
+                           (r.x + 58, r.y + (20 if small else 28)))
+                stt = self.small.render(status, True, (255, 220, 90) if earned else
+                                        (200, 205, 235))
+                s.blit(stt, (r.right - stt.get_width() - 10, r.y + 6))
+        h = self.small.render("click a level (or 1-%d) to play it   LEFT/RIGHT: other events   "
+                              "ESC: back" % max(1, min(6, len(evs[self.ev_sel]["levels"])
+                                                    if evs else 1)), True, (130, 140, 180))
+        s.blit(h, (W // 2 - h.get_width() // 2, H - 26))
+        self.present()
+
+    def event_banner(self):
+        """The home screen's EVENTS button: (rect, text, colour)."""
+        evs = self.sorted_events()
+        r = pygame.Rect(W - 200, 196, 180, 62)
+        if not evs:
+            return r, ["EVENTS", "none right now"], (120, 130, 190)
+        ev, sec = evs[0], event_section(evs[0])
+        st = {"now": "active", "upcoming": "upcoming"}.get(sec, "ended")
+        if st == "active":
+            left = event_days(event_today(), event_span(ev)[1])
+            return r, ["EVENT ON NOW!", ev["name"], "last day!" if left == 0 else
+                       "%d day%s left" % (left, "" if left == 1 else "s")], (120, 240, 150)
+        if st == "upcoming":
+            n = event_days(event_today(), event_span(ev)[0])
+            return r, ["EVENT SOON", ev["name"], "in %d day%s" % (n, "" if n == 1 else "s")], \
+                (255, 220, 110)
+        return r, ["EVENTS", "see past events"], (120, 130, 190)
+
+    # ---- SKIN DESIGNER: draw a 16 x 16 skin, save drafts, send it for review -------------
+    DES_CELL, DES_X, DES_Y = 24, 20, 96
+    DES_PAINTS = ["P", "S", "O", "W", "R", "Y", "B", "G", "N", "E", "."]   # (K = old black)
+    DES_PAINT_NAMES = {"P": "Primary", "S": "Secondary", "O": "Outline", "W": "White",
+                       "K": "Black", "R": "Red", "Y": "Yellow", "B": "Blue", "G": "Grey",
+                       "N": "Brown", "E": "Green", ".": "Eraser"}
+
+    def open_designer(self, mode=None):
+        m = mode or MODE_ORDER[getattr(self, "skin_mode", 0)]
+        self.des = {"mode": m, "pixels": [["."] * SKIN_GRID for _ in range(SKIN_GRID)],
+                    "paint": "P", "fill": False, "mirror": False, "undo": [], "name": "",
+                    "typing": False, "colors": ["classic"], "pv": "classic", "file": None,
+                    "stroke": False}
+        self.state = "skindesign"
+
+    def des_rects(self):
+        r = {"tabs": [pygame.Rect(20 + i * 78, 58, 72, 28) for i in range(len(MODE_ORDER))],
+             "grid": pygame.Rect(self.DES_X, self.DES_Y, SKIN_GRID * self.DES_CELL,
+                                 SKIN_GRID * self.DES_CELL),
+             "paints": [pygame.Rect(424 + i * 42, 112, 36, 36)
+                        for i in range(len(self.DES_PAINTS))],
+             "colors": [pygame.Rect(424 + i * 46, 272, 40, 40)
+                        for i in range(len(SKIN_COLOR_CHOICES))],
+             "name": pygame.Rect(424, 210, 300, 34)}
+        for i, k in enumerate(("fill", "mirror", "undo", "clear")):
+            r[k] = pygame.Rect(424 + i * 104, 154, 96, 30)
+        for i, k in enumerate(("new", "drafts", "save", "submit")):
+            r[k] = pygame.Rect(424 + i * 130, 470, 120, 36)
+        return r
+
+    def des_cell(self, pos):
+        g = self.des_rects()["grid"]
+        if not g.collidepoint(pos):
+            return None
+        return (pos[0] - g.x) // self.DES_CELL, (pos[1] - g.y) // self.DES_CELL
+
+    def des_push_undo(self):
+        d = self.des
+        d["undo"] = (d["undo"] + [[row[:] for row in d["pixels"]]])[-60:]
+
+    def des_paint(self, cell, code):
+        d = self.des
+        x, y = cell
+        px = d["pixels"]
+        if d["fill"]:
+            old = px[y][x]
+            if old == code:
+                return
+            todo, seen = [(x, y)], set()
+            while todo:
+                cx, cy = todo.pop()
+                if (cx, cy) in seen or not (0 <= cx < SKIN_GRID and 0 <= cy < SKIN_GRID):
+                    continue
+                seen.add((cx, cy))
+                if px[cy][cx] != old:
+                    continue
+                px[cy][cx] = code
+                if d["mirror"]:
+                    px[cy][SKIN_GRID - 1 - cx] = code
+                todo += [(cx + 1, cy), (cx - 1, cy), (cx, cy + 1), (cx, cy - 1)]
+            return
+        px[y][x] = code
+        if d["mirror"]:
+            px[y][SKIN_GRID - 1 - x] = code
+
+    def des_skin(self):
+        """The design as a skin file (None if it's empty)."""
+        d = self.des
+        return clean_skin({"name": d["name"] or "My skin", "mode": d["mode"],
+                           "pixels": ["".join(r) for r in d["pixels"]],
+                           "colors": d["colors"], "creator": self.account or ""})
+
+    def des_drafts(self):
+        try:
+            return sorted(f for f in os.listdir(MY_SKINS_DIR) if f.endswith(".json"))
+        except OSError:
+            return []
+
+    def des_save(self, quiet=False):
+        sk = self.des_skin()
+        if not sk:
+            if not quiet:
+                self.say("Draw something first")
+            return False
+        d = self.des
+        try:
+            os.makedirs(MY_SKINS_DIR, exist_ok=True)
+            if not d["file"]:
+                base, n = slugify(sk["name"]), 2
+                d["file"] = base + ".json"
+                while os.path.exists(os.path.join(MY_SKINS_DIR, d["file"])):
+                    d["file"] = "%s-%d.json" % (base, n)
+                    n += 1
+            with open(os.path.join(MY_SKINS_DIR, d["file"]), "w") as f:
+                json.dump(sk, f)
+        except OSError:
+            self.say("Couldn't save the draft")
+            return False
+        if not quiet:
+            self.say("Saved the draft \"%s\"" % sk["name"])
+        return True
+
+    def des_open_next(self):
+        files = self.des_drafts()
+        if not files:
+            self.say("No drafts yet - SAVE one first")
+            return
+        cur = self.des["file"]
+        fn = files[(files.index(cur) + 1) % len(files)] if cur in files else files[0]
+        try:
+            with open(os.path.join(MY_SKINS_DIR, fn)) as f:
+                sk = clean_skin(json.load(f))
+        except (OSError, ValueError):
+            sk = None
+        if not sk:
+            self.say("Couldn't open %s" % fn)
+            return
+        self.open_designer(sk["mode"])
+        self.des.update(pixels=[list(r) for r in sk["pixels"]], name=sk["name"],
+                        colors=sk["colors"], pv=sk["colors"][0], file=fn)
+        self.say("Opened the draft \"%s\" (%d of %d)" % (sk["name"], files.index(fn) + 1,
+                                                       len(files)))
+
+    def des_submit(self):
+        sk = self.des_skin()
+        if not sk:
+            self.say("Draw something first")
+            return
+        if not self.des["name"].strip():
+            self.say("Give your skin a name first (click the Name box)")
+            return
+        if not self.server_user:
+            self.say("Sign in first so the skin is sent under your name")
+            return
+        self.des_save(quiet=True)
+        token = self.server_user["token"]
+        self.say("Sending \"%s\"..." % sk["name"])
+
+        def send():
+            try:
+                server_call("POST", "/api/skins/submit", {"skin": sk}, token, timeout=30)
+                self.say("Sent \"%s\" - a mod will review it" % sk["name"])
+            except ServerError as ex:
+                if ex.status == 404:
+                    self.say("This server can't take skins yet - ask a mod to "
+                             "update it")
+                else:
+                    self.say("Couldn't send it: %s" % ex)
+        run_bg(send)
+
+    def designer_event(self, e):
+        d = self.des
+        r = self.des_rects()
+        if e.type == pygame.KEYDOWN:
+            k = e.key
+            cmd = e.mod & (pygame.KMOD_CTRL | pygame.KMOD_META)
+            if d["typing"]:
+                if k in (pygame.K_ESCAPE, pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_TAB):
+                    d["typing"] = False
+                elif k == pygame.K_BACKSPACE:
+                    d["name"] = d["name"][:-1]
+                elif cmd and k == pygame.K_v:
+                    d["name"] = (d["name"] + self.clipboard_text())[:SKIN_NAME_MAX]
+                elif e.unicode and e.unicode.isprintable() and not cmd \
+                        and len(d["name"]) < SKIN_NAME_MAX:
+                    d["name"] += e.unicode
+                return
+            if k == pygame.K_ESCAPE:
+                if self.des_skin():
+                    self.des_save(quiet=True)          # (never lose a drawing)
+                self.state = "skins"
+                self.set_skin_mode(MODE_ORDER.index(d["mode"]))
+            elif cmd and k == pygame.K_z:
+                if d["undo"]:
+                    d["pixels"] = d["undo"].pop()
+            elif cmd and k == pygame.K_s:
+                self.des_save()
+            elif k == pygame.K_f:
+                d["fill"] = not d["fill"]
+            elif k == pygame.K_m:
+                d["mirror"] = not d["mirror"]
+            elif k == pygame.K_TAB:
+                i = MODE_ORDER.index(d["mode"])
+                d["mode"] = MODE_ORDER[(i + (-1 if e.mod & pygame.KMOD_SHIFT else 1))
+                                       % len(MODE_ORDER)]
+            elif pygame.K_1 <= k <= pygame.K_9 or k == pygame.K_0:
+                i = 9 if k == pygame.K_0 else k - pygame.K_1
+                d["paint"] = self.DES_PAINTS[min(i, len(self.DES_PAINTS) - 1)]
+            elif k == pygame.K_e:
+                d["paint"] = "."
+        elif e.type == pygame.MOUSEBUTTONDOWN and e.button in (1, 3):
+            pos = e.pos
+            cell = self.des_cell(pos)
+            if cell:
+                self.des_push_undo()
+                d["stroke"] = e.button
+                self.des_paint(cell, d["paint"] if e.button == 1 else ".")
+                return
+            d["typing"] = r["name"].collidepoint(pos)
+            if e.button != 1:
+                return
+            for i, t in enumerate(r["tabs"]):
+                if t.collidepoint(pos):
+                    d["mode"] = MODE_ORDER[i]
+            for i, t in enumerate(r["paints"]):
+                if t.collidepoint(pos):
+                    d["paint"] = self.DES_PAINTS[i]
+            for i, t in enumerate(r["colors"]):
+                if t.collidepoint(pos):
+                    pal = SKIN_COLOR_CHOICES[i]
+                    if pal in d["colors"] and d["pv"] == pal and len(d["colors"]) > 1:
+                        d["colors"] = [c for c in d["colors"] if c != pal]
+                        d["pv"] = d["colors"][0]
+                    else:
+                        if pal not in d["colors"]:
+                            d["colors"] = [c for c in SKIN_COLOR_CHOICES
+                                           if c in d["colors"] or c == pal]
+                        d["pv"] = pal
+            if r["fill"].collidepoint(pos):
+                d["fill"] = not d["fill"]
+            elif r["mirror"].collidepoint(pos):
+                d["mirror"] = not d["mirror"]
+            elif r["undo"].collidepoint(pos) and d["undo"]:
+                d["pixels"] = d["undo"].pop()
+            elif r["clear"].collidepoint(pos):
+                self.des_push_undo()
+                d["pixels"] = [["."] * SKIN_GRID for _ in range(SKIN_GRID)]
+            elif r["new"].collidepoint(pos):
+                if self.des_skin():
+                    self.des_save(quiet=True)
+                self.open_designer(d["mode"])
+            elif r["drafts"].collidepoint(pos):
+                if self.des_skin():
+                    self.des_save(quiet=True)
+                self.des_open_next()
+            elif r["save"].collidepoint(pos):
+                self.des_save()
+            elif r["submit"].collidepoint(pos):
+                self.des_submit()
+        elif e.type == pygame.MOUSEBUTTONUP:
+            d["stroke"] = False
+        elif e.type == pygame.MOUSEMOTION and d["stroke"]:
+            cell = self.des_cell(e.pos)
+            if cell and not d["fill"]:
+                self.des_paint(cell, d["paint"] if d["stroke"] == 1 else ".")
+
+    def des_guide(self, mode, size):
+        """The outline of the mode's classic skin over the grid, so a drawing can match
+        its size (robot / spider / swing: just the body part the grid stands for)."""
+        cache = self.__dict__.setdefault("_des_guides", {})
+        if (mode, size) in cache:
+            return cache[(mode, size)]
+        dummy = Player()
+        dummy.mode, dummy.anim, dummy.on_ground = mode, 0, True
+        spr = make_sprite(dummy, dict(SKINS[mode][0], style="classic"))
+        if mode in CUSTOM_BODY_AT:
+            px, x, y = CUSTOM_BODY_AT[mode]
+            spr = spr.subsurface(pygame.Rect(x, y, SKIN_GRID * px, SKIN_GRID * px)).copy()
+        big = pygame.transform.scale(spr, size)
+        out = pygame.Surface(size, pygame.SRCALPHA)
+        for part in pygame.mask.from_surface(big, 60).connected_components(30):
+            pts = part.outline(2)
+            if len(pts) > 2:
+                pygame.draw.lines(out, (140, 230, 255, 150), True, pts, 2)
+        cache[(mode, size)] = out
+        return out
+
+    def draw_designer(self):
+        s = self.screen
+        d = self.des
+        r = self.des_rects()
+        mx, my = pygame.mouse.get_pos()
+        self.draw_menu_bg()
+        s.blit(self.mid.render("SKIN DESIGNER", True, (255, 255, 255)), (20, 16))
+        sub = self.small.render("Draw a 16 x 16 skin. P and S take the colours of each colour "
+                                "option you pick.", True, (150, 160, 200))
+        s.blit(sub, (270, 26))
+        a, b = PALETTES[d["pv"]]
+        for i, t in enumerate(r["tabs"]):                    # game mode tabs
+            on = MODE_ORDER[i] == d["mode"]
+            pygame.draw.rect(s, (40, 46, 90) if on else (16, 19, 42), t, border_radius=6)
+            pygame.draw.rect(s, ACCENT[MODE_ORDER[i]] if on else (60, 68, 120), t,
+                             3 if on else 2, border_radius=6)
+            tt = self.tiny.render(MODE_ORDER[i].upper(), True, (255, 255, 255))
+            s.blit(tt, tt.get_rect(center=t.center))
+        g, c = r["grid"], self.DES_CELL                       # the grid
+        for y in range(SKIN_GRID):
+            for x in range(SKIN_GRID):
+                cr = pygame.Rect(g.x + x * c, g.y + y * c, c, c)
+                code = d["pixels"][y][x]
+                if code == ".":
+                    pygame.draw.rect(s, (34, 36, 58) if (x + y) % 2 else (26, 28, 48), cr)
+                else:
+                    s.fill(a if code == "P" else b if code == "S" else SKIN_PIXELS[code], cr)
+        for i in range(SKIN_GRID + 1):
+            col = (90, 96, 150) if i in (0, SKIN_GRID // 2, SKIN_GRID) else (46, 50, 84)
+            pygame.draw.line(s, col, (g.x + i * c, g.y), (g.x + i * c, g.bottom))
+            pygame.draw.line(s, col, (g.x, g.y + i * c), (g.right, g.y + i * c))
+        s.blit(self.des_guide(d["mode"], g.size), g.topleft)    # the classic skin's outline
+        if d["mirror"]:
+            pygame.draw.line(s, (255, 220, 90), (g.centerx, g.y), (g.centerx, g.bottom), 2)
+        cell = self.des_cell((mx, my))
+        if cell:
+            pygame.draw.rect(s, (255, 255, 255), (g.x + cell[0] * c, g.y + cell[1] * c, c, c), 2)
+        s.blit(self.small.render("Paint (keys 1-9, 0;  E = eraser;  O = outline)", True,
+                                 (200, 205, 235)), (424, 92))
+        for i, t in enumerate(r["paints"]):                   # paints
+            code = self.DES_PAINTS[i]
+            if code == ".":
+                pygame.draw.rect(s, (30, 32, 52), t)
+                pygame.draw.line(s, (255, 90, 90), t.topleft, t.bottomright, 3)
+            else:
+                s.fill(a if code == "P" else b if code == "S" else SKIN_PIXELS[code], t)
+                if code in "PSO":
+                    lt = self.small.render(code, True, (255, 255, 255) if code == "O" else INK)
+                    s.blit(lt, lt.get_rect(center=t.center))
+            pygame.draw.rect(s, (255, 230, 90) if d["paint"] == code else (70, 76, 120), t,
+                             3 if d["paint"] == code else 1)
+        for k, label in (("fill", "FILL (F)"), ("mirror", "MIRROR (M)"), ("undo", "UNDO"),
+                         ("clear", "CLEAR")):
+            on = d.get(k) is True
+            t = r[k]
+            pygame.draw.rect(s, (50, 90, 70) if on else (30, 34, 70), t, border_radius=6)
+            pygame.draw.rect(s, (120, 230, 150) if on else (80, 88, 140), t, 2, border_radius=6)
+            lt = self.small.render(label, True, (255, 255, 255))
+            s.blit(lt, lt.get_rect(center=t.center))
+        s.blit(self.small.render("Name", True, (200, 205, 235)), (r["name"].x, r["name"].y - 18))
+        nf = r["name"]
+        pygame.draw.rect(s, (8, 8, 20), nf, border_radius=6)
+        pygame.draw.rect(s, (255, 230, 90) if d["typing"] else (80, 88, 140), nf, 2,
+                         border_radius=6)
+        cur = "|" if d["typing"] and (pygame.time.get_ticks() // 450) % 2 == 0 else ""
+        nt = self.font.render((d["name"] or ("" if d["typing"] else "click to name it")) + cur,
+                              True, (255, 255, 255) if d["name"] else (120, 125, 160))
+        s.blit(nt, (nf.x + 8, nf.centery - nt.get_height() // 2))
+        s.blit(self.small.render("Colour options (click to add, click again to remove)", True,
+                                 (200, 205, 235)), (424, 252))
+        for i, t in enumerate(r["colors"]):                   # colour options
+            pal = SKIN_COLOR_CHOICES[i]
+            on = pal in d["colors"]
+            pa, pb = PALETTES[pal]
+            dim = (lambda col: col) if on else (lambda col: tuple(int(v * 0.3) for v in col))
+            pygame.draw.circle(s, dim(pa), t.center, 17)
+            pygame.draw.circle(s, dim(pb), t.center, 7)
+            if pal == d["pv"]:
+                pygame.draw.circle(s, (255, 230, 90), t.center, 20, 3)
+        s.blit(self.small.render("Showing: %s   (%d colour option%s)" % (
+            palette_name(d["pv"]), len(d["colors"]), "" if len(d["colors"]) == 1 else "s"),
+            True, (160, 170, 210)), (424, 318))
+        sk = self.des_skin()                                   # animated preview
+        if sk:
+            dummy = Player()
+            dummy.mode, dummy.anim, dummy.on_ground = d["mode"], self.menu_t, True
+            ent = custom_skin_entries("draft", dict(sk, colors=[d["pv"]]))[0]
+            spr = pygame.transform.rotozoom(make_sprite(dummy, ent),
+                                            -self.menu_t * 3 if d["mode"] == "cube" else 0, 2)
+            s.blit(spr, spr.get_rect(center=(520, 392)))
+            by = self.account or "you"
+            s.blit(self.font.render("\"%s\" by %s" % (sk["name"], by), True,
+                                    (255, 220, 120)), (620, 360))
+            s.blit(self.small.render("%s skin - %s" % (d["mode"].upper(), (
+                "the game draws the legs" if d["mode"] in ("robot", "spider") else
+                "the game draws the propeller" if d["mode"] == "swing" else
+                "fills the whole player")), True, (160, 170, 210)), (620, 392))
+        else:
+            s.blit(self.font.render("Your preview shows here", True, (120, 125, 160)),
+                   (470, 380))
+        for k, label in (("new", "NEW"), ("drafts", "DRAFTS (%d)" % len(self.des_drafts())),
+                         ("save", "SAVE DRAFT"), ("submit", "SUBMIT")):
+            t = r[k]
+            hov = t.collidepoint((mx, my))
+            col = (120, 240, 150) if k == "submit" else (120, 200, 255)
+            pygame.draw.rect(s, (40, 60, 90) if hov else (24, 30, 60), t, border_radius=8)
+            pygame.draw.rect(s, col, t, 2, border_radius=8)
+            lt = self.small.render(label, True, (255, 255, 255))
+            s.blit(lt, lt.get_rect(center=t.center))
+        h = self.small.render("left click: paint   right click: erase   CTRL+Z: undo   "
+                              "TAB: game mode   ESC: back (your drawing is saved as a draft)",
+                              True, (130, 140, 180))
+        s.blit(h, (W // 2 - h.get_width() // 2, H - 26))
+        self.present()
 
     def draw_padlock(self, x, y, k=1.0):
         s = self.screen
@@ -11999,6 +13388,8 @@ class Game:
         # the skin types
         for i, (tid, tname, cols) in enumerate(types):
             r = self.skin_type_rect(i, len(types))
+            if r.x < 0:
+                continue                                    # (scrolled out of view)
             sel, eq = i == self.skin_type, tid == equipped["type"]
             shown = cols[self.skin_color] if sel else cols[self.skin_pick(m, i)]
             ok = any(self.skin_unlocked(c) for c in cols)
@@ -12016,11 +13407,31 @@ class Game:
             s.blit(nm, (r.centerx - nm.get_width() // 2, r.y + 82))
             n_ok = sum(1 for c in cols if self.skin_unlocked(c))
             tag = ("EQUIPPED" if eq else "LOCKED" if not ok else
-                   "%d of %d colours" % (n_ok, len(cols)) if len(cols) > 1 else "")
+                   "%d of %d colours" % (n_ok, len(cols)) if len(cols) > 1 else
+                   self.skin_credit(cols[0]))
             if tag:
                 tg = self.tiny.render(tag, True, (255, 230, 90) if eq else (255, 120, 120)
                                       if not ok else (160, 200, 255))
                 s.blit(tg, (r.centerx - tg.get_width() // 2, r.y + 102))
+        off, vis = self.skin_type_off(len(types)), min(len(types), self.SKIN_TYPES_SHOWN)
+        for more, x in ((off > 0, 14), (off + vis < len(types), W - 34)):   # scroll arrows
+            if more:
+                d = -1 if x < W // 2 else 1
+                pygame.draw.polygon(s, (220, 225, 255), [(x + 10 - 8 * d, 186), (x + 10 + 8 * d, 201),
+                                                         (x + 10 - 8 * d, 216)])
+        b = self.CREATE_SKIN_BTN                                # make your own skin
+        hov = b.collidepoint((mx, my))
+        pygame.draw.rect(s, (60, 120, 80) if hov else (34, 70, 50), b, border_radius=8)
+        pygame.draw.rect(s, (120, 240, 150), b, 2, border_radius=8)
+        bt = self.font.render("CREATE (C)", True, (255, 255, 255))
+        s.blit(bt, bt.get_rect(center=b.center))
+        b = self.RELOAD_SKIN_BTN                                # fetch new player skins
+        hov = b.collidepoint((mx, my))
+        busy = self.repo_skins.get("status") == "loading"
+        pygame.draw.rect(s, (50, 80, 130) if hov else (34, 50, 90), b, border_radius=8)
+        pygame.draw.rect(s, (130, 180, 255), b, 2, border_radius=8)
+        bt = self.font.render("LOADING..." if busy else "RELOAD (R)", True, (255, 255, 255))
+        s.blit(bt, bt.get_rect(center=b.center))
         # the highlighted type's colours
         cols = types[self.skin_type][2]
         for i, sk in enumerate(cols):
@@ -12043,22 +13454,27 @@ class Game:
         # big preview of the highlighted colour
         sk = self.cur_skin()
         dummy.anim = self.menu_t
-        big = pygame.transform.rotozoom(make_sprite(dummy, sk), 0, 2.2)
+        down = 34 * (self.skin_color_rows(len(cols)) - 1)     # (room for a 2nd colour row)
+        big = pygame.transform.rotozoom(make_sprite(dummy, sk), 0, 2.0 if down else 2.2)
         if not self.skin_unlocked(sk):
             big.fill((40, 40, 60, 255), special_flags=pygame.BLEND_RGBA_MIN)
-        s.blit(big, big.get_rect(center=(W // 2 - 190, 412)))
+        s.blit(big, big.get_rect(center=(W // 2 - 190, 412 + down)))
         lines = [sk["name"] + "  -  " + m.upper()]
+        if self.skin_credit(sk):
+            lines.append(self.skin_credit(sk))
         if self.skin_unlocked(sk):
             lines.append("Equipped" if sk["id"] == equipped["id"] else "Click or ENTER to equip")
         else:
             lines.append(self.unlock_hint(sk))
         for j, ln in enumerate(lines):
             f = self.mid if j == 0 else self.font
-            img = f.render(ln, True, (255, 255, 255) if j == 0 else
+            img = f.render(ln, True, (255, 255, 255) if j == 0 else (255, 220, 120)
+                           if ln == self.skin_credit(sk) else
                            ((150, 230, 160) if self.skin_unlocked(sk) else (255, 150, 150)))
-            s.blit(img, (W // 2 - 80, 368 + j * 44))
+            s.blit(img, (W // 2 - 80, 368 + down + j * (38 if down else 44)))
         h = self.small.render("LEFT/RIGHT: skin type   UP/DOWN: colour   ENTER / click: equip   "
-                              "TAB or 1-8: game mode   ESC: back", True, (130, 140, 180))
+                              "TAB or 1-8: game mode   C: create   R: reload   ESC: back", True,
+                              (130, 140, 180))
         s.blit(h, (W // 2 - h.get_width() // 2, H - 26))
         self.present()
 
@@ -12501,6 +13917,10 @@ class Game:
             self.draw_surface(cam, water_y)
         elif theme == "vault":
             self.draw_vault(cam)
+        elif theme == "winter":
+            self.draw_winter(cam)
+        elif theme in ("spring", "summer", "fall"):
+            self.draw_season(theme, cam)
         else:                                    # NORMAL: a parallax grid
             s = self.screen
             grid = tuple(min(255, v + 14) for v in bg)
@@ -12512,6 +13932,196 @@ class Game:
             for i in range(-1, H // 80 + 2):
                 y = int(i * 80 + yoff)
                 pygame.draw.line(s, grid, (0, y), (W, y), 1)
+
+    # ---- winter theme: a snowy night with pine trees and lights ---------------------------
+    def make_winter(self):
+        sky = pygame.Surface((W, FLOOR))
+        for y in range(FLOOR):
+            u = y / FLOOR
+            pygame.draw.line(sky, (int(14 + 40 * u), int(22 + 50 * u), int(58 + 70 * u)),
+                             (0, y), (W, y))
+        rnd = random.Random(12)
+        for _ in range(70):                                         # stars
+            x, y = rnd.randrange(W), rnd.randrange(FLOOR // 2)
+            sky.set_at((x, y), (230, 235, 255))
+        pygame.draw.circle(sky, (250, 250, 230), (790, 90), 38)     # moon
+        u = 80 / FLOOR
+        pygame.draw.circle(sky, (int(14 + 40 * u), int(22 + 50 * u), int(58 + 70 * u)),
+                           (806, 80), 34)
+        layers = []
+        for k, (col, base, amp, trees) in enumerate((((70, 90, 140), 150, 40, (40, 70, 90)),
+                                                     ((120, 145, 190), 95, 30, (30, 60, 70)))):
+            surf = pygame.Surface((1600, FLOOR), pygame.SRCALPHA)
+            pts = [(0, FLOOR)]
+            for x in range(0, 1601, 20):
+                pts.append((x, FLOOR - base - amp * math.sin(x * 2 * math.pi / 800 + k * 2)
+                            - amp * 0.4 * math.sin(x * 2 * math.pi / 400 + k)))
+            pts.append((1600, FLOOR))
+            pygame.draw.polygon(surf, col, pts)
+            x = 30 + k * 60
+            while x < 1580:                                         # pine trees
+                hy = FLOOR - base - amp * math.sin(x * 2 * math.pi / 800 + k * 2) \
+                    - amp * 0.4 * math.sin(x * 2 * math.pi / 400 + k)
+                h = rnd.randint(50, 90) * (1 if k else 0.7)
+                for j in range(3):
+                    w = h * (0.45 - j * 0.11)
+                    top = hy - h + j * h * 0.22
+                    pygame.draw.polygon(surf, trees, [(x, top), (x - w, top + h * 0.5),
+                                                      (x + w, top + h * 0.5)])
+                    pygame.draw.polygon(surf, (235, 240, 255), [(x, top), (x - w * 0.35,
+                                        top + h * 0.17), (x + w * 0.35, top + h * 0.17)])
+                if k and rnd.random() < 0.6:                       # string lights
+                    for j in range(5):
+                        lc = ((255, 90, 90), (255, 220, 80), (90, 220, 120),
+                              (90, 170, 255))[(j + int(x)) % 4]
+                        pygame.draw.circle(surf, lc, (int(x - h * 0.25 + j * h * 0.12),
+                                                      int(hy - h * 0.35 + (j % 2) * 4)), 2)
+                x += rnd.randint(70, 170)
+            layers.append(surf)
+        return sky, layers
+
+    def draw_winter(self, cam):
+        s = self.screen
+        if getattr(self, "winter_bits", None) is None:
+            self.winter_bits = self.make_winter()
+        sky, layers = self.winter_bits
+        s.blit(sky, (0, 0))
+        for k, layer in enumerate(layers):
+            off = int(cam * (0.12 + 0.18 * k)) % 1600
+            s.blit(layer, (-off, 0))
+            if off > 1600 - W:
+                s.blit(layer, (1600 - off, 0))
+        t = self.menu_t
+        for i in range(60):                                         # falling snow
+            sp = 0.6 + (i % 4) * 0.35
+            x = (i * 97 + math.sin((t + i * 30) * 0.03) * 14 - cam * 0.2 * sp) % W
+            y = (i * 61 + t * sp) % FLOOR
+            pygame.draw.circle(s, (240, 245, 255), (int(x), int(y)), 1 + i % 3)
+
+    # ---- seasons: SPRING (blossom meadow), SUMMER (beach), FALL (autumn dusk) -------------
+    SEASONS = {
+        "spring": {"sky": ((120, 190, 245), (205, 235, 255)), "sun": (250, 245, 200),
+                   "hills": ((120, 190, 120), (90, 165, 95)), "trunk": (110, 80, 60),
+                   "leaves": ((255, 185, 215), (250, 160, 200), (255, 225, 240)),
+                   "fall": ((255, 190, 220), (255, 235, 245)), "clouds": True},
+        "summer": {"sky": ((60, 160, 240), (180, 230, 255)), "sun": (255, 235, 120),
+                   "hills": ((40, 150, 200), (240, 215, 150)), "trunk": (150, 110, 70),
+                   "leaves": ((60, 170, 80), (80, 190, 90), (50, 150, 70)),
+                   "fall": None, "clouds": True, "palms": True},
+        "fall": {"sky": ((60, 40, 90), (245, 150, 80)), "sun": (255, 225, 170),
+                 "hills": ((110, 60, 60), (80, 45, 40)), "trunk": (70, 45, 35),
+                 "leaves": ((235, 120, 40), (210, 70, 40), (240, 180, 60)),
+                 "fall": ((235, 120, 40), (210, 70, 40), (240, 180, 60)), "clouds": False,
+                 "pumpkins": True},
+    }
+
+    def make_season(self, kind):
+        c = self.SEASONS[kind]
+        sky = pygame.Surface((W, FLOOR))
+        (r0, g0, b0), (r1, g1, b1) = c["sky"]
+        for y in range(FLOOR):
+            u = y / FLOOR
+            pygame.draw.line(sky, (int(r0 + (r1 - r0) * u), int(g0 + (g1 - g0) * u),
+                                   int(b0 + (b1 - b0) * u)), (0, y), (W, y))
+        rnd = random.Random(len(kind) * 7)
+        if kind == "fall":                                          # a big low moon
+            pygame.draw.circle(sky, c["sun"], (760, 150), 54)
+            pygame.draw.circle(sky, (250, 210, 150), (745, 140), 10)
+            pygame.draw.circle(sky, (250, 210, 150), (780, 170), 7)
+        else:
+            pygame.draw.circle(sky, c["sun"], (800, 80), 42)
+            if kind == "summer":
+                for a in range(12):
+                    ang = a * math.pi / 6
+                    pygame.draw.line(sky, c["sun"], (800 + 52 * math.cos(ang),
+                                                     80 + 52 * math.sin(ang)),
+                                     (800 + 68 * math.cos(ang), 80 + 68 * math.sin(ang)), 4)
+        layers = []
+        for k in range(2):
+            surf = pygame.Surface((1600, FLOOR), pygame.SRCALPHA)
+            base, amp = (170, 30) if k == 0 else (90, 22)
+            if kind == "summer" and k == 0:                         # the sea, then sand
+                pygame.draw.rect(surf, c["hills"][0], (0, FLOOR - base, 1600, base))
+                for x in range(0, 1600, 60):
+                    pygame.draw.arc(surf, (230, 245, 255), (x, FLOOR - base - 6, 60, 14),
+                                    0, math.pi, 2)
+                layers.append(surf)
+                continue
+            hy = lambda x: FLOOR - base - amp * math.sin(x * 2 * math.pi / 800 + k * 2) \
+                - amp * 0.4 * math.sin(x * 2 * math.pi / 400 + k)
+            pts = [(0, FLOOR)] + [(x, hy(x)) for x in range(0, 1601, 20)] + [(1600, FLOOR)]
+            pygame.draw.polygon(surf, c["hills"][k], pts)
+            x = 40 + k * 70
+            while x < 1560:
+                y0 = hy(x)
+                h = rnd.randint(60, 100) * (1 if k else 0.7)
+                if c.get("palms") and k:                            # palm trees
+                    pts2 = [(x + math.sin(j / 6) * 18, y0 - h * j / 6) for j in range(7)]
+                    pygame.draw.lines(surf, c["trunk"], False, pts2, 7)
+                    tx, ty = pts2[-1]
+                    for a in range(6):
+                        ang = math.pi + a * math.pi / 5
+                        pygame.draw.line(surf, c["leaves"][a % 3], (tx, ty),
+                                         (tx + 46 * math.cos(ang), ty - 18 * math.sin(ang)
+                                          + 14), 6)
+                    if rnd.random() < 0.5:                         # a beach ball
+                        pygame.draw.circle(surf, (255, 90, 90), (int(x + 50), int(y0 - 9)), 9)
+                        pygame.draw.circle(surf, (255, 255, 255), (int(x + 50), int(y0 - 9)),
+                                           9, 3)
+                elif not c.get("palms"):                            # round trees
+                    pygame.draw.rect(surf, c["trunk"], (x - 4, y0 - h * 0.55, 8, h * 0.55))
+                    for j in range(4):
+                        pygame.draw.circle(surf, c["leaves"][j % 3],
+                                           (int(x + (j - 1.5) * h * 0.14),
+                                            int(y0 - h * 0.6 - (j % 2) * h * 0.12)),
+                                           int(h * 0.22))
+                    if c.get("pumpkins") and k and rnd.random() < 0.5:
+                        px = int(x + 30)
+                        pygame.draw.ellipse(surf, (240, 130, 30), (px - 11, y0 - 16, 22, 16))
+                        pygame.draw.line(surf, (60, 110, 40), (px, y0 - 16), (px + 2, y0 - 21), 3)
+                    if kind == "spring" and k:                     # flowers in the grass
+                        for j in range(5):
+                            fx = int(x + rnd.randint(-40, 40))
+                            pygame.draw.circle(surf, ((255, 255, 255), (255, 220, 80),
+                                                      (255, 150, 200))[j % 3],
+                                               (fx, int(hy(fx) + 6)), 3)
+                x += rnd.randint(80, 180)
+            layers.append(surf)
+        return sky, layers
+
+    def draw_season(self, kind, cam):
+        s = self.screen
+        bits = self.__dict__.setdefault("_season_bits", {})
+        if kind not in bits:
+            bits[kind] = self.make_season(kind)
+        sky, layers = bits[kind]
+        s.blit(sky, (0, 0))
+        t = self.menu_t
+        c = self.SEASONS[kind]
+        if c["clouds"]:
+            for i in range(5):
+                x = (i * 230 - cam * 0.05 - t * 0.2) % (W + 300) - 150
+                y = 60 + (i * 47) % 110
+                for dx, dy, r in ((0, 0, 20), (22, -8, 24), (48, 0, 18), (24, 6, 20)):
+                    pygame.draw.circle(s, (250, 252, 255), (int(x + dx), int(y + dy)), r)
+        for k, layer in enumerate(layers):
+            off = int(cam * (0.12 + 0.18 * k)) % 1600
+            s.blit(layer, (-off, 0))
+            if off > 1600 - W:
+                s.blit(layer, (1600 - off, 0))
+        if c["fall"]:                                               # petals / leaves
+            for i in range(36):
+                sp = 0.5 + (i % 4) * 0.3
+                x = (i * 113 + math.sin((t + i * 40) * 0.025) * 30 - cam * 0.25 * sp) % W
+                y = (i * 71 + t * sp * 0.8) % FLOOR
+                a = (t * 0.05 + i) % (2 * math.pi)
+                pygame.draw.ellipse(s, c["fall"][i % len(c["fall"])],
+                                    (int(x), int(y), 4 + int(3 * abs(math.cos(a))), 4))
+        elif kind == "summer":                                      # sparkles on the sea
+            for i in range(14):
+                x = (i * 97 - cam * 0.12) % W
+                if math.sin(t * 0.08 + i * 1.7) > 0.5:
+                    pygame.draw.circle(s, (255, 255, 255), (int(x), FLOOR - 160 + (i * 37) % 60), 2)
 
     # ---- water surface theme ---------------------------------------------------------------
     def draw_surface(self, cam, wy):
@@ -12784,7 +14394,8 @@ class Game:
                 spr = make_sprite(pl, self.skin_for(pl.mode))
                 if pl.mode in FLIPPABLE and pl.g == -1:
                     spr = pygame.transform.flip(spr, False, True)
-                spr = pygame.transform.rotozoom(spr, pl.angle(), z * (0.7 if pl.mini else 1))
+                spr = pygame.transform.rotozoom(spr, pl.angle(),
+                                                z * pl.zoom() * (0.7 if pl.mini else 1))
                 s.blit(spr, spr.get_rect(center=pt(pl.x, pl.y)))
                 if self.show_hitboxes:
                     r = pl.rect()

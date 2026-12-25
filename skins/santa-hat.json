@@ -1,0 +1,30 @@
+{
+ "name": "Santa Hat",
+ "mode": "cube",
+ "creator": "",
+ "unlock": "EVENT",
+ "colors": [
+  "classic",
+  "inferno",
+  "ocean",
+  "royal"
+ ],
+ "pixels": [
+  ".....OOOOOO.WW..",
+  "....ORRRRRRRWW..",
+  "...WWWWWWWWWW...",
+  "...WWWWWWWWWW...",
+  "...OPPPPPPPPO...",
+  "...OPKKPPKKPO...",
+  "...OPKKPPKKPO...",
+  "...OPPPPPPPPO...",
+  "...OPPPPPPPPO...",
+  "...OPSSSSSSPO...",
+  "...OPPSSSSPPO...",
+  "...OPPPPPPPPO...",
+  "...OOOOOOOOOO...",
+  "................",
+  "................",
+  "................"
+ ]
+}

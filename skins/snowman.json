@@ -1,0 +1,29 @@
+{
+ "name": "Snowman",
+ "mode": "spider",
+ "creator": "",
+ "unlock": "EVENT",
+ "colors": [
+  "inferno",
+  "ocean",
+  "classic"
+ ],
+ "pixels": [
+  "................",
+  "................",
+  "................",
+  "................",
+  ".....OKKKKO.....",
+  "....OKKKKKKO....",
+  ".....OWWWWO.....",
+  "....OWKWWKWO....",
+  "....OWWYYWWO....",
+  ".....OPPPPO.....",
+  "...OOWWWWWWOO...",
+  "..OWWWWKWWWWWO..",
+  "..OWWWWKWWWWWO..",
+  "..OWWWWWWWWWWO..",
+  "...OOOOOOOOOO...",
+  "................"
+ ]
+}

@@ -1,0 +1,236 @@
+{
+ "_comment": "Events, planned on the server's review page. Each runs from its start to its end date (both included). See the game's EVENTS screen.",
+ "events": [
+  {
+   "id": "holiday-2026",
+   "name": "Holiday Event",
+   "description": "Five snowy levels - each earns a holiday skin, and all five earn the Snowflake and Gingerbread!",
+   "start": "2026-12-18",
+   "end": "2027-01-05",
+   "levels": [
+    "ingame:Snowy Start",
+    "ingame:Candy Cane Lane",
+    "ingame:Frosty Flight",
+    "ingame:Ice Cave",
+    "ingame:Northern Lights"
+   ],
+   "rewards": [
+    {
+     "need": 1,
+     "levels": [
+      "ingame:Snowy Start"
+     ],
+     "skin": "custom:santa-hat.json"
+    },
+    {
+     "need": 1,
+     "levels": [
+      "ingame:Candy Cane Lane"
+     ],
+     "skin": "custom:peppermint.json"
+    },
+    {
+     "need": 1,
+     "levels": [
+      "ingame:Frosty Flight"
+     ],
+     "skin": "custom:sleigh.json"
+    },
+    {
+     "need": 1,
+     "levels": [
+      "ingame:Ice Cave"
+     ],
+     "skin": "custom:snowman.json"
+    },
+    {
+     "need": 1,
+     "levels": [
+      "ingame:Northern Lights"
+     ],
+     "skin": "custom:reindeer.json"
+    },
+    {
+     "need": 0,
+     "skin": "custom:snowflake.json"
+    },
+    {
+     "need": 0,
+     "skin": "custom:gingerbread.json"
+    }
+   ],
+   "yearly": true
+  },
+  {
+   "id": "spring-bloom",
+   "name": "Spring Bloom",
+   "description": "Five blossoming new levels - each one earns a spring skin, and beating all five earns the Rainbow robot!",
+   "start": "2027-03-20",
+   "end": "2027-04-05",
+   "levels": [
+    "ingame:Blossom Path",
+    "ingame:Rainy Day",
+    "ingame:Bunny Hop",
+    "ingame:Garden Maze",
+    "ingame:Spring Storm"
+   ],
+   "rewards": [
+    {
+     "need": 1,
+     "levels": [
+      "ingame:Blossom Path"
+     ],
+     "skin": "custom:flower-cube.json"
+    },
+    {
+     "need": 1,
+     "levels": [
+      "ingame:Rainy Day"
+     ],
+     "skin": "custom:raindrop.json"
+    },
+    {
+     "need": 1,
+     "levels": [
+      "ingame:Bunny Hop"
+     ],
+     "skin": "custom:bunny.json"
+    },
+    {
+     "need": 1,
+     "levels": [
+      "ingame:Garden Maze"
+     ],
+     "skin": "custom:butterfly.json"
+    },
+    {
+     "need": 1,
+     "levels": [
+      "ingame:Spring Storm"
+     ],
+     "skin": "custom:bee.json"
+    },
+    {
+     "need": 0,
+     "skin": "custom:rainbow-robot.json"
+    }
+   ],
+   "yearly": true,
+   "only_during": true
+  },
+  {
+   "id": "summer-splash",
+   "name": "Summer Splash",
+   "description": "Five sunny new levels - each one earns a summer skin, and beating all five earns the Shark ship!",
+   "start": "2027-06-21",
+   "end": "2027-07-07",
+   "levels": [
+    "ingame:Beach Day",
+    "ingame:Pool Party",
+    "ingame:Surf's Up",
+    "ingame:Sandcastle Climb",
+    "ingame:Heatwave"
+   ],
+   "rewards": [
+    {
+     "need": 1,
+     "levels": [
+      "ingame:Beach Day"
+     ],
+     "skin": "custom:sunglasses.json"
+    },
+    {
+     "need": 1,
+     "levels": [
+      "ingame:Pool Party"
+     ],
+     "skin": "custom:beach-ball.json"
+    },
+    {
+     "need": 1,
+     "levels": [
+      "ingame:Surf's Up"
+     ],
+     "skin": "custom:surfboard.json"
+    },
+    {
+     "need": 1,
+     "levels": [
+      "ingame:Sandcastle Climb"
+     ],
+     "skin": "custom:crab.json"
+    },
+    {
+     "need": 1,
+     "levels": [
+      "ingame:Heatwave"
+     ],
+     "skin": "custom:ice-pop.json"
+    },
+    {
+     "need": 0,
+     "skin": "custom:shark.json"
+    }
+   ],
+   "yearly": true,
+   "only_during": true
+  },
+  {
+   "id": "harvest-night",
+   "name": "Harvest Night",
+   "description": "Five spooky autumn levels - each one earns a fall skin, and beating all five earns the Scarecrow robot!",
+   "start": "2027-10-15",
+   "end": "2027-11-01",
+   "levels": [
+    "ingame:Leaf Drift",
+    "ingame:Pumpkin Patch",
+    "ingame:Corn Maze",
+    "ingame:Haunted Hollow",
+    "ingame:Midnight Moon"
+   ],
+   "rewards": [
+    {
+     "need": 1,
+     "levels": [
+      "ingame:Leaf Drift"
+     ],
+     "skin": "custom:leaf.json"
+    },
+    {
+     "need": 1,
+     "levels": [
+      "ingame:Pumpkin Patch"
+     ],
+     "skin": "custom:pumpkin.json"
+    },
+    {
+     "need": 1,
+     "levels": [
+      "ingame:Corn Maze"
+     ],
+     "skin": "custom:acorn.json"
+    },
+    {
+     "need": 1,
+     "levels": [
+      "ingame:Haunted Hollow"
+     ],
+     "skin": "custom:ghost.json"
+    },
+    {
+     "need": 1,
+     "levels": [
+      "ingame:Midnight Moon"
+     ],
+     "skin": "custom:bat.json"
+    },
+    {
+     "need": 0,
+     "skin": "custom:scarecrow.json"
+    }
+   ],
+   "yearly": true,
+   "only_during": true
+  }
+ ]
+}

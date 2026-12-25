@@ -1,0 +1,29 @@
+{
+ "name": "Bunny",
+ "mode": "ufo",
+ "creator": "",
+ "unlock": "EVENT",
+ "colors": [
+  "bubblegum",
+  "mono",
+  "puppy"
+ ],
+ "pixels": [
+  "................",
+  "................",
+  "....OO....OO....",
+  "....OWO..OWO....",
+  "....OSO..OSO....",
+  "....OWOOOOWO....",
+  "...OWWWWWWWWO...",
+  "...OWKWWWWKWO...",
+  "...OWWWSSWWWO...",
+  "..OOOOOOOOOOOO..",
+  "..OPPPPPPPPPPO..",
+  "..OPYPPYPPYPPO..",
+  "...OOOOOOOOOO...",
+  "................",
+  "................",
+  "................"
+ ]
+}
