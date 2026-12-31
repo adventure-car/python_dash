@@ -401,6 +401,7 @@ def parse_difficulty(text):
     ("INSANE", "").  (Capitals, "_" or a space instead of "-" don't matter.)"""
     t = str(text or "").strip().upper().replace("_", "-").replace(" ", "-")
     head, sep, tail = t.rpartition("-")
+    head = "NORMAL" if head == "MEDIUM" else head        # ("medium-demon" works too)
     if sep and tail == "DEMON" and head in DEMON_KINDS:
         return "DEMON", head
     return t, ""
@@ -945,13 +946,14 @@ def ease(t):
 
 class LevelDef:
     def __init__(self, name, difficulty, blurb, builder):
+        difficulty, kind = parse_difficulty(difficulty) if difficulty else (difficulty, "")
         self.name, self.difficulty, self.blurb, self.builder = name, difficulty, blurb, builder
         self.description = blurb  # the real description (custom levels: what the author wrote)
         self.key = name          # key used in the save file
         self.path = None         # file path for custom levels
         self.title = name        # what the level list shows ("Name by Author" for imports)
         self.author = ""
-        self.demon = ""          # a DEMON's kind ("EASY" ... "INSANE"), if it has one
+        self.demon = kind        # a DEMON's kind ("EASY" ... "INSANE"), if it has one
 
 
 class Light:
@@ -3388,7 +3390,7 @@ LEVELS = [
              "unlock the Puppy Bot robot", build_backyard_pups),
     LevelDef("Abyss Drift", "INSANE", "Gravity-flipping cube and ship, then a swing in the "
              "dark - 3 coins", build_abyss_drift),
-    LevelDef("Golden Vault", "DEMON", "COIN DEMON  -  collect 20 coins in main levels to "
+    LevelDef("Golden Vault", "HARD-DEMON", "COIN DEMON  -  collect 20 coins in main levels to "
              "unlock it  -  3 coins", build_golden_vault),
 ]
 LEVELS[-1].need_coins = 20       # Golden Vault: main-level coins needed before you can play

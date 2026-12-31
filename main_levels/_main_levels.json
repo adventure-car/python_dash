@@ -6,11 +6,11 @@
   },
   "velocity-battle.json": {
     "name": "Velocity Battle",
-    "difficulty": "DEMON"
+    "difficulty": "NORMAL-DEMON"
   },
   "velocity-finish.json": {
     "name": "Velocity Finish",
-    "difficulty": "DEMON"
+    "difficulty": "HARD-DEMON"
   },
   "snowy-start.json": {
     "name": "Snowy Start",
