@@ -8343,8 +8343,14 @@ USERNAME_MAX = 20
 FACE_LOOK = {"AUTO": ((120, 200, 255), "Auto"), "TEST": ((170, 175, 200), "Test"),
              "EASY": ((40, 225, 60), "Easy"), "NORMAL": ((255, 238, 40), "Normal"),
              "HARD": ((255, 152, 20), "Hard"), "INSANE": ((255, 70, 70), "Insane"),
-             "DEMON": ((235, 45, 45), "Demon"), "": ((150, 152, 175), "Unrated")}
+             "DEMON": ((235, 45, 45), "Demon"), "": ((150, 152, 175), "Unrated"),
+             # (what kind of demon - players vote on these for a level rated DEMON)
+             "EASY_DEMON": ((40, 225, 60), "Easy Demon"),
+             "NORMAL_DEMON": ((255, 238, 40), "Normal Demon"),
+             "HARD_DEMON": ((240, 50, 45), "Hard Demon"),
+             "INSANE_DEMON": ((160, 18, 28), "Insane Demon")}
 VOTE_DIFFS = ["EASY", "NORMAL", "HARD", "INSANE", "DEMON"]   # what players can vote for
+DEMON_VOTES = ["EASY_DEMON", "NORMAL_DEMON", "HARD_DEMON", "INSANE_DEMON"]  # (on a demon)
 
 
 def draw_face(s, center, r, diff):
@@ -8355,7 +8361,8 @@ def draw_face(s, center, r, diff):
     k = (0, 0, 0)
     w = max(2, round(4 * u))
     P = lambda x, y: (round(cx + x * u), round(cy + y * u))
-    if diff == "DEMON":                      # horns, behind the head
+    tier = DEMON_VOTES.index(diff) if diff in DEMON_VOTES else None
+    if diff == "DEMON" or tier is not None:  # horns, behind the head
         horn = (150, 20, 30)
         for sx in (-1, 1):
             tip = [P(sx * 22, -30), P(sx * 46, -58), P(sx * 36, -22)]
@@ -8393,6 +8400,24 @@ def draw_face(s, center, r, diff):
         pygame.draw.polygon(s, k, grin)
         for x in (-10, 2):                   # two fangs
             pygame.draw.polygon(s, (255, 255, 255), [P(x, 14), P(x + 8, 15), P(x + 4, 21)])
+    elif tier is not None:                   # a kind of demon: angrier as it gets harder
+        tilt = (3, 6, 9, 12)[tier]
+        for sx in (-1, 1):
+            pygame.draw.line(s, k, P(sx * 25, -16 - tilt), P(sx * 7, -15), w)
+            eye = [P(sx * 20, -12), P(sx * 7, -8), P(sx * 17, -3)]
+            pygame.draw.polygon(s, (255, 230, 90) if tier < 3 else (255, 120, 60), eye)
+            pygame.draw.polygon(s, k, eye, max(1, w // 2))
+        if tier == 0:                        # a sly smirk
+            pygame.draw.arc(s, k, (*P(-22, -14), round(44 * u), round(32 * u)), 3.6, 5.8, w)
+        else:
+            drop = (0, 6, 8, 11)[tier]
+            grin = [P(-24, 5), P(-12, 13), P(0, 15), P(12, 13), P(24, 5), P(13, 15 + drop),
+                    P(0, 18 + drop), P(-13, 15 + drop)]
+            pygame.draw.polygon(s, k, grin)
+            fangs = (-10, 2) if tier < 3 else (-16, -6, 4, 12)
+            for x in fangs[:2 if tier == 1 else 4]:
+                pygame.draw.polygon(s, (255, 255, 255),
+                                    [P(x, 13), P(x + 7, 14), P(x + 3, 13 + drop - 1)])
     elif diff == "AUTO":                     # asleep - it plays itself
         for x in (-18, 6):
             pygame.draw.line(s, k, P(x, -10), P(x + 12, -10), w)
@@ -12924,13 +12949,17 @@ class Game:
         return bool(self.save.get(d.key + "#played")) or (
             isinstance(best, (int, float)) and best > 0)
 
+    def info_vote_kinds(self, d):
+        """What players vote on: the difficulty - or, for a demon, what kind of demon."""
+        return DEMON_VOTES if d.difficulty == "DEMON" else VOTE_DIFFS
+
     def info_play_rect(self):
         r = pygame.Rect(0, 0, 270, 82)
         r.center = (W // 2 + 30, 222)
         return r
 
-    def info_vote_rect(self, k):
-        return pygame.Rect(W // 2 - 150 + k * 66, 448, 48, 48)
+    def info_vote_rect(self, k, n=5):
+        return pygame.Rect(W // 2 - 24 - (n - 1) * 33 + k * 66, 448, 48, 48)
 
     def info_back(self):
         if self.info.get("online_tab"):        # back to where you were in the Online tab
@@ -12951,15 +12980,17 @@ class Game:
                 self.info_back()
             elif e.key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE):
                 self.info_start()
-            elif pygame.K_1 <= e.key <= pygame.K_5 and self.info_online(d):
-                self.info_vote(VOTE_DIFFS[e.key - pygame.K_1])
+            elif (self.info_online(d) and pygame.K_1 <= e.key
+                  < pygame.K_1 + len(self.info_vote_kinds(d))):
+                self.info_vote(self.info_vote_kinds(d)[e.key - pygame.K_1])
         elif e.type == pygame.MOUSEBUTTONDOWN and e.button == 1:
             if self.info_play_rect().collidepoint(e.pos):
                 self.info_start()
                 return
             if self.info_online(d):
-                for k, v in enumerate(VOTE_DIFFS):
-                    if self.info_vote_rect(k).collidepoint(e.pos):
+                kinds = self.info_vote_kinds(d)
+                for k, v in enumerate(kinds):
+                    if self.info_vote_rect(k, len(kinds)).collidepoint(e.pos):
                         self.info_vote(v)
                         return
 
@@ -13031,9 +13062,10 @@ class Game:
             data = box.get("data") or {}
             counts = data.get("counts") or {}
             mine = data.get("mine")
-            total = sum(v for v in counts.values() if isinstance(v, int))
+            kinds = self.info_vote_kinds(d)
+            total = sum(counts.get(v, 0) for v in kinds if isinstance(counts.get(v), int))
             if total:
-                top = max(VOTE_DIFFS, key=lambda v: (counts.get(v, 0), VOTE_DIFFS.index(v)))
+                top = max(kinds, key=lambda v: (counts.get(v, 0), kinds.index(v)))
                 head = "Players say %s (%d vote%s)" % (FACE_LOOK[top][1], total,
                                                       "" if total == 1 else "s")
             else:
@@ -13048,20 +13080,26 @@ class Game:
                         % FACE_LOOK[mine][1] if mine else
                         "click a face to vote" if self.info_played(d) else
                         "play it to vote")
-            t = self.small.render("VOTE DIFFICULTY  -  %s  -  %s" % (head, note), True,
+            t = self.small.render("%s  -  %s  -  %s" % (
+                "WHAT KIND OF DEMON?" if kinds is DEMON_VOTES else "VOTE DIFFICULTY",
+                head, note), True,
                                   (225, 228, 255))
             s.blit(t, (W // 2 - t.get_width() // 2, 413))
-            for k, v in enumerate(VOTE_DIFFS):
-                r = self.info_vote_rect(k)
+            for k, v in enumerate(kinds):
+                r = self.info_vote_rect(k, len(kinds))
                 if v == mine:
                     pygame.draw.circle(s, (255, 255, 255), r.center, 27, 3)
                 draw_face(s, r.center, 22, v)
+                t = self.micro.render(FACE_LOOK[v][1].replace(" Demon", ""), True,
+                                      (200, 205, 235))
+                s.blit(t, (r.centerx - t.get_width() // 2, r.bottom + 1))
                 n = counts.get(v, 0)
                 if n:
                     t = self.micro.render(str(n), True, (255, 255, 255))
                     s.blit(t, (r.right - 4, r.y - 2))
         t = self.tiny.render("ENTER / click Play!: play     %sESC: back" % (
-            "1-5 / click a face: vote     " if self.info_online(d) else ""), True,
+            "1-%d / click a face: vote     " % len(self.info_vote_kinds(d))
+            if self.info_online(d) else ""), True,
             (170, 175, 210))
         s.blit(t, (W // 2 - t.get_width() // 2, H - 22))
         self.present()
