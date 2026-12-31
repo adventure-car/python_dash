@@ -9853,10 +9853,8 @@ class Game:
             if song and not music_path(song):
                 run_bg(self.fetch_level_song, song)
                 msg += " - getting its song too"
-            self.say(msg + "  (ENTER to play)")
-            self.go_select(i, ONLINE_TAB)
-            return
-        if self.ask_update(lv["file"], lv["name"], i):     # a newer version is online
+            self.say(msg)
+        elif self.ask_update(lv["file"], lv["name"], i):     # a newer version is online
             return
         # Play it straight from here: leaving the level comes back to this same spot
         # in the Online tab (the section, search and level you had picked).
@@ -9869,7 +9867,7 @@ class Game:
         data.path = dest
         self.online_sel[self.online_sec] = i
         self.levels = [custom_def(data, "OTHER")]       # same progress as Downloaded tab
-        self.start_level(0, from_online=True)
+        self.open_info(0, from_online=True)
 
     def fetch_level_song(self, song):
         try:
@@ -12850,11 +12848,13 @@ class Game:
         self.play_from_events = True
 
     # ---------------------------------------------------------- the level info screen
-    def open_info(self, i):
+    def open_info(self, i, from_online=False):
         """The screen a level opens on: its rating, your best and coins, PLAY - and for
         an online level, players' difficulty votes."""
         d = self.levels[i]
-        self.info = {"i": i, "votes": {"status": "none"}}
+        cells = self.level_info(d)[2]          # (once: building a big level takes a while)
+        self.info = {"i": i, "votes": {"status": "none"}, "online_tab": from_online,
+                     "coins": cells}
         self.state = "levelinfo"
         if self.info_online(d) and SERVER_URLS:
             self.info["votes"] = {"status": "loading"}
@@ -12921,8 +12921,14 @@ class Game:
         return pygame.Rect(W // 2 - 150 + k * 66, 448, 48, 48)
 
     def info_back(self):
+        if self.info.get("online_tab"):        # back to where you were in the Online tab
+            self.go_select(self.online_sel.get(self.online_sec, 0), ONLINE_TAB)
+            return
         self.state = "select"
         self.sel = self.info["i"]
+
+    def info_start(self):
+        self.start_level(self.info["i"], from_online=bool(self.info.get("online_tab")))
 
     def info_event(self, e):
         d = self.info_level()
@@ -12932,12 +12938,12 @@ class Game:
             if e.key in (pygame.K_ESCAPE, pygame.K_BACKSPACE):
                 self.info_back()
             elif e.key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE):
-                self.start_level(self.info["i"])
+                self.info_start()
             elif pygame.K_1 <= e.key <= pygame.K_5 and self.info_online(d):
                 self.info_vote(VOTE_DIFFS[e.key - pygame.K_1])
         elif e.type == pygame.MOUSEBUTTONDOWN and e.button == 1:
             if self.info_play_rect().collidepoint(e.pos):
-                self.start_level(self.info["i"])
+                self.info_start()
                 return
             if self.info_online(d):
                 for k, v in enumerate(VOTE_DIFFS):
@@ -12987,7 +12993,10 @@ class Game:
         t = self.mid.render("COMPLETE" if best >= 100 else "%d%%" % best if best else
                             "NOT PLAYED YET", True, (205, 208, 225))
         s.blit(t, (bar.right - t.get_width(), bar.bottom + 4))
-        got, total, flags = self.coin_marks(d)
+        have = {tuple(c) for c in self.save.get(d.key + "#coins", [])
+                if isinstance(c, (list, tuple))}
+        flags = [c in have for c in self.info.get("coins", [])]
+        total = len(flags)
         if total:
             for k, on in enumerate(flags[:5]):
                 c = (panel.right - 40 - (len(flags[:5]) - 1 - k) * 56, panel.centery)
