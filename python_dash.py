@@ -13046,8 +13046,8 @@ class Game:
             t = self.mid.render("by " + by, True, (225, 228, 255))
             s.blit(t, (W // 2 - t.get_width() // 2, 112))
         rating = d.difficulty if d.difficulty in FACE_LOOK else ""
-        draw_face(s, (132, 222), 42, rating)       # (a demon's face is always the Demon one)
         kind = getattr(d, "demon", "") if rating == "DEMON" else ""
+        draw_face(s, (132, 222), 42, kind + "_DEMON" if kind else rating)  # (its kind's face)
         t = self.font.render(FACE_LOOK[kind + "_DEMON"][1] if kind else FACE_LOOK[rating][1],
                              True, (255, 255, 255))
         s.blit(t, (132 - t.get_width() // 2, 272))
