@@ -10625,7 +10625,11 @@ class Game:
         self.playtest = False
         self.playtest_sec, self.playtest_x = 0, None
         self.assisted = False
-        self.begin_play(Level(self.levels[idx]))
+        d = self.levels[idx]
+        if d.key.startswith("other:") and not self.save.get(d.key + "#played"):
+            self.save[d.key + "#played"] = True      # (playing an online level lets you vote)
+            write_save(self.save)
+        self.begin_play(Level(d))
         self.spawn(0)
 
     def start_playtest(self, data, from_x=None):
@@ -12895,13 +12899,18 @@ class Game:
         if not (self.server_user and self.server_user.get("token")):
             self.say("Sign in to vote on a level's difficulty")
             return
-        if self.save.get(d.key, 0) < 100:
-            self.say("Beat the level to vote on its difficulty")
+        if not self.info_played(d):
+            self.say("Play the level to vote on its difficulty")
             return
         mine = (box.get("data") or {}).get("mine")
         diff = "" if diff == mine else diff                # (clicking your vote takes it back)
         box["status"] = "sending"
         run_bg(self.send_vote, box, os.path.basename(d.path), diff, self.server_user["token"])
+
+    def info_played(self, d):
+        best = self.save.get(d.key, 0)
+        return bool(self.save.get(d.key + "#played")) or (
+            isinstance(best, (int, float)) and best > 0)
 
     def info_play_rect(self):
         r = pygame.Rect(0, 0, 270, 82)
@@ -13015,8 +13024,8 @@ class Game:
             elif st == "ok" and not note:
                 note = ("your vote: %s (click it again to take it back)"
                         % FACE_LOOK[mine][1] if mine else
-                        "click a face to vote" if self.save.get(d.key, 0) >= 100 else
-                        "beat it to vote")
+                        "click a face to vote" if self.info_played(d) else
+                        "play it to vote")
             t = self.small.render("VOTE DIFFICULTY  -  %s  -  %s" % (head, note), True,
                                   (225, 228, 255))
             s.blit(t, (W // 2 - t.get_width() // 2, 424))
