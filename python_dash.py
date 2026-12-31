@@ -8355,6 +8355,12 @@ def draw_face(s, center, r, diff):
     k = (0, 0, 0)
     w = max(2, round(4 * u))
     P = lambda x, y: (round(cx + x * u), round(cy + y * u))
+    if diff == "DEMON":                      # horns, behind the head
+        horn = (150, 20, 30)
+        for sx in (-1, 1):
+            tip = [P(sx * 22, -30), P(sx * 46, -58), P(sx * 36, -22)]
+            pygame.draw.polygon(s, horn, tip)
+            pygame.draw.polygon(s, (70, 10, 20), tip, max(1, round(1.5 * u)))
     pygame.draw.circle(s, col, center, r)
     pygame.draw.circle(s, (70, 70, 110), center, r, max(1, round(1.5 * u)))
 
@@ -8376,11 +8382,17 @@ def draw_face(s, center, r, diff):
     elif diff == "INSANE":                   # frown
         eyes()
         pygame.draw.arc(s, k, (*P(-30, 0), round(60 * u), round(40 * u)), 0.36, 2.78, w)
-    elif diff == "DEMON":                    # angry brows and a frown
-        eyes(-8)
-        pygame.draw.line(s, k, P(-23, -22), P(-8, -18), w)
-        pygame.draw.line(s, k, P(23, -22), P(8, -18), w)
-        pygame.draw.arc(s, k, (*P(-30, 6), round(60 * u), round(36 * u)), 0.36, 2.78, w)
+    elif diff == "DEMON":                    # horns, angry brows, glowing eyes, evil grin
+        for sx in (-1, 1):
+            pygame.draw.line(s, k, P(sx * 25, -24), P(sx * 7, -15), w)
+            eye = [P(sx * 20, -12), P(sx * 7, -8), P(sx * 17, -3)]
+            pygame.draw.polygon(s, (255, 230, 90), eye)
+            pygame.draw.polygon(s, k, eye, max(1, w // 2))
+        grin = [P(-26, 4), P(-14, 14), P(0, 17), P(14, 14), P(26, 4), P(14, 22),
+                P(0, 25), P(-14, 22)]
+        pygame.draw.polygon(s, k, grin)
+        for x in (-10, 2):                   # two fangs
+            pygame.draw.polygon(s, (255, 255, 255), [P(x, 14), P(x + 8, 15), P(x + 4, 21)])
     elif diff == "AUTO":                     # asleep - it plays itself
         for x in (-18, 6):
             pygame.draw.line(s, k, P(x, -10), P(x + 12, -10), w)
@@ -12990,8 +13002,9 @@ class Game:
             fill.w = max(bar.h, round(bar.w * min(100, best) / 100))
             pygame.draw.rect(s, (92, 230, 120) if best >= 100 else (90, 170, 255), fill,
                              border_radius=10)
-        t = self.mid.render("COMPLETE" if best >= 100 else "%d%%" % best if best else
-                            "NOT PLAYED YET", True, (205, 208, 225))
+        t = self.mid.render("COMPLETE" if best >= 100 else "%d%%" % best
+                            if best or self.info_played(d) else "NOT PLAYED YET", True,
+                            (205, 208, 225))
         s.blit(t, (bar.right - t.get_width(), bar.bottom + 4))
         have = {tuple(c) for c in self.save.get(d.key + "#coins", [])
                 if isinstance(c, (list, tuple))}
@@ -13011,7 +13024,7 @@ class Game:
         desc = (d.description or "").strip()
         if desc:
             t = self.small.render(desc[:110], True, (200, 205, 235))
-            s.blit(t, (W // 2 - t.get_width() // 2, 396))
+            s.blit(t, (W // 2 - t.get_width() // 2, 391))
         # players' votes (online levels)
         if self.info_online(d):
             box = self.info["votes"]
@@ -13037,7 +13050,7 @@ class Game:
                         "play it to vote")
             t = self.small.render("VOTE DIFFICULTY  -  %s  -  %s" % (head, note), True,
                                   (225, 228, 255))
-            s.blit(t, (W // 2 - t.get_width() // 2, 424))
+            s.blit(t, (W // 2 - t.get_width() // 2, 413))
             for k, v in enumerate(VOTE_DIFFS):
                 r = self.info_vote_rect(k)
                 if v == mine:
@@ -13051,6 +13064,7 @@ class Game:
             "1-5 / click a face: vote     " if self.info_online(d) else ""), True,
             (170, 175, 210))
         s.blit(t, (W // 2 - t.get_width() // 2, H - 22))
+        self.present()
 
     def events_event(self, e):
         evs = self.sorted_events()
