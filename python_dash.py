@@ -393,6 +393,27 @@ SUBMIT_DIR = (os.path.join(SHARED_DIR, "PythonDashSubmissions") if SHARED_DIR
               else None)                                  # in-game level upload requests
 ADMIN_ACCOUNTS = {"augmentedmagic", "axo"}                # the mods: who can manage main levels
 MAIN_DIFFICULTIES = ["AUTO", "TEST", "EASY", "NORMAL", "HARD", "INSANE", "DEMON"]
+DEMON_KINDS = ["EASY", "NORMAL", "HARD", "INSANE"]   # "hard-demon" = a DEMON, kind HARD
+
+
+def parse_difficulty(text):
+    """"hard-demon" -> ("DEMON", "HARD");  "demon" -> ("DEMON", "");  "insane" ->
+    ("INSANE", "").  (Capitals, "_" or a space instead of "-" don't matter.)"""
+    t = str(text or "").strip().upper().replace("_", "-").replace(" ", "-")
+    head, sep, tail = t.rpartition("-")
+    if sep and tail == "DEMON" and head in DEMON_KINDS:
+        return "DEMON", head
+    return t, ""
+
+
+def difficulty_text(base, kind=""):
+    """How a rating is written in a level file: ("DEMON", "HARD") -> "HARD-DEMON"."""
+    return "%s-DEMON" % kind if base == "DEMON" and kind in DEMON_KINDS else base
+
+
+def difficulty_label(base, kind=""):
+    """How a rating is shown: ("DEMON", "HARD") -> "HARD DEMON"."""
+    return "%s DEMON" % kind if base == "DEMON" and kind in DEMON_KINDS else base
 DIFF_ORDER = ["AUTO", "TEST", "EASY", "NORMAL", "HARD", "INSANE", "DEMON"]
 # AUTO = the level plays itself: it can be finished without pressing anything.  The game
 # works that out by itself (see plays_itself) - and an admin can also rate a level AUTO.
@@ -930,6 +951,7 @@ class LevelDef:
         self.path = None         # file path for custom levels
         self.title = name        # what the level list shows ("Name by Author" for imports)
         self.author = ""
+        self.demon = ""          # a DEMON's kind ("EASY" ... "INSANE"), if it has one
 
 
 class Light:
@@ -1724,6 +1746,7 @@ class LevelData:
         self.author = ""     # username of whoever exported it
         self.music = ""      # file name in the music folder ("" = no song)
         self.difficulty = ""  # rating given when it was approved ("" = unrated)
+        self.demon = ""       # for a DEMON: what kind ("EASY" ... "INSANE"), if rated
         self.path = None
 
     def snapshot(self):
@@ -1863,7 +1886,7 @@ class LevelData:
         if setups:
             j["obj_setup"] = setups
         if self.difficulty:
-            j["difficulty"] = self.difficulty
+            j["difficulty"] = difficulty_text(self.difficulty, self.demon)
         if [tuple(p) for p in self.palette] != DEFAULT_PALETTE:
             j["palette"] = [list(p) for p in self.palette]
         if self.texts:
@@ -1883,8 +1906,9 @@ class LevelData:
         d = cls(str(j.get("name", "Untitled"))[:NAME_MAX])
         d.description = str(j.get("description", ""))[:DESC_MAX]
         d.author = str(j.get("author", "") or "")[:NAME_MAX]
-        diff = str(j.get("difficulty") or "").upper()
+        diff, kind = parse_difficulty(j.get("difficulty"))
         d.difficulty = diff if diff in MAIN_DIFFICULTIES else ""
+        d.demon = kind if d.difficulty == "DEMON" else ""
         sm = j.get("start_mode", "cube")
         d.start_mode = sm if sm in MODE_ORDER else "cube"
         fin = j.get("finish")
@@ -2107,6 +2131,7 @@ def custom_def(data, origin="CUSTOM"):
     else:
         origin_tag = origin
     ld = LevelDef(data.name, origin_tag, blurb, lambda lv, d=data: data.build(lv))
+    ld.demon = data.demon if origin_tag == "DEMON" else ""
     ld.description = data.description
     ld.path = data.path
     ld.author = data.author
@@ -5350,9 +5375,10 @@ def fetch_repo_main_levels(out):
             except Exception:
                 continue
             info = dict(meta.get(fn) or {}) if isinstance(meta.get(fn), dict) else {}
-            if info.get("difficulty") not in MAIN_DIFFICULTIES:
-                d = str(j.get("difficulty") or "").upper()
-                info["difficulty"] = d if d in MAIN_DIFFICULTIES else "HARD"
+            if parse_difficulty(info.get("difficulty"))[0] not in MAIN_DIFFICULTIES:
+                d = parse_difficulty(j.get("difficulty"))
+                info["difficulty"] = (difficulty_text(*d) if d[0] in MAIN_DIFFICULTIES
+                                      else "HARD")
             meta[fn] = info
             keep.add(fn)
             with open(os.path.join(REPO_MAIN_DIR, os.path.basename(fn)), "wb") as f:
@@ -5687,7 +5713,7 @@ def fetch_online_levels(out):
                               "music": j.get("music") or "", "description": d.description,
                               "uploaded": str(j.get("uploaded_at") or ""),
                               "version": version_str(j.get("version")),
-                              "rating": level_rating(d)})
+                              "rating": level_rating(d), "demon": d.demon})
                 sync_downloaded_rating(fn, d.difficulty)
             except Exception:
                 continue
@@ -8702,8 +8728,9 @@ class Game:
             c = copy.copy(d)
             c.base_name = d.name
             c.hidden = bool(o.get("hidden"))
-            if o.get("difficulty") in MAIN_DIFFICULTIES:
-                c.difficulty = o["difficulty"]
+            base, kind = parse_difficulty(o.get("difficulty"))
+            if base in MAIN_DIFFICULTIES:
+                c.difficulty, c.demon = base, kind
             if o.get("name"):
                 c.name = str(o["name"])[:NAME_MAX]
                 c.title = c.name
@@ -8731,15 +8758,18 @@ class Game:
         for data, meta in sources:
             fn = os.path.basename(data.path)
             info = meta.get(fn)
-            if not isinstance(info, dict) or info.get("difficulty") not in MAIN_DIFFICULTIES:
+            base, kind = parse_difficulty(info.get("difficulty")
+                                          if isinstance(info, dict) else "")
+            if not isinstance(info, dict) or base not in MAIN_DIFFICULTIES:
                 continue                       # not set up yet
             data.name = str(info.get("name") or data.name)[:NAME_MAX]
             by = ("  -  by " + data.author) if data.author else ""
-            ld = LevelDef(data.name, info["difficulty"],
+            ld = LevelDef(data.name, base,
                           (data.description or "%d objects" % data.object_count()) + by,
                           lambda lv, dd=data: dd.build(lv))
             ld.path = data.path
             ld.author = data.author
+            ld.demon = kind if base == "DEMON" else ""
             ld.key = "main:" + fn
             ld.base_name = ld.name
             ld.event = str(info.get("event") or "")       # an event's level (hidden until
@@ -8785,13 +8815,13 @@ class Game:
         for data in load_custom_levels(MAIN_DIR):
             fn = os.path.basename(data.path)
             info = meta.get(fn) if isinstance(meta.get(fn), dict) else {}
-            diff = info.get("difficulty")
+            diff, kind = parse_difficulty(info.get("difficulty"))
             ready = diff in MAIN_DIFFICULTIES
             items.append({"type": "admin_level", "file": fn, "data": data,
                           "name": str(info.get("name") or data.name) if ready else data.name,
                           "sub": ("Main level  -  " + fn) if ready
                           else "Not set up yet  -  ENTER to pick its name and difficulty",
-                          "tag": diff if ready else "NEEDS SETUP",
+                          "tag": difficulty_label(diff, kind) if ready else "NEEDS SETUP",
                           "col": DIFF_COLOR[diff] if ready else (255, 160, 90),
                           "modes": data.mode_list(), "best": None})
         self.admin_files = len(items) - headers
@@ -8821,7 +8851,8 @@ class Game:
                            "label": "built-in level: " + d.base_name}
         else:
             info = self.main_meta().get(it["file"]) or {}
-            diff = info.get("difficulty") if info.get("difficulty") in MAIN_DIFFICULTIES else "HARD"
+            diff = parse_difficulty(info.get("difficulty"))[0]
+            diff = diff if diff in MAIN_DIFFICULTIES else "HARD"
             self.msetup = {"key": it["file"], "file": it["file"], "builtin": False,
                            "name": str(info.get("name") or it["data"].name), "diff": diff,
                            "hidden": False, "sel": 0, "err": "", "label": "file: " + it["file"]}
@@ -9552,7 +9583,8 @@ class Game:
                     "tag": "LOCKED", "col": (150, 150, 175), "modes": self.level_modes(d),
                     "best": self.save.get(d.key, 0), "path": d.path,
                     "coins": self.coin_marks(d)}
-        return {"name": d.title, "sub": d.blurb, "tag": d.difficulty,
+        return {"name": d.title, "sub": d.blurb,
+                "tag": difficulty_label(d.difficulty, getattr(d, "demon", "")),
                 "col": DIFF_COLOR[d.difficulty], "modes": self.level_modes(d),
                 "best": self.save.get(d.key, 0), "path": d.path,
                 "coins": self.coin_marks(d)}
@@ -9716,7 +9748,8 @@ class Game:
                     lv.get("version", "1.0"), lv["objects"],
                     "  -  has music" if lv["music"] else "")
             items.append({"type": "online", "info": lv, "name": title, "sub": sub,
-                          "tag": "UPDATE" if upd else rating,
+                          "tag": "UPDATE" if upd else difficulty_label(
+                              rating, lv.get("demon", "")),
                           "col": (255, 200, 60) if upd else DIFF_COLOR.get(rating,
                                                                           (120, 200, 255)),
                           "modes": [m for m in lv["modes"] if m in ACCENT],
@@ -13011,8 +13044,10 @@ class Game:
             t = self.mid.render("by " + by, True, (225, 228, 255))
             s.blit(t, (W // 2 - t.get_width() // 2, 112))
         rating = d.difficulty if d.difficulty in FACE_LOOK else ""
-        draw_face(s, (132, 222), 42, rating)
-        t = self.font.render(FACE_LOOK[rating][1], True, (255, 255, 255))
+        draw_face(s, (132, 222), 42, rating)       # (a demon's face is always the Demon one)
+        kind = getattr(d, "demon", "") if rating == "DEMON" else ""
+        t = self.font.render(FACE_LOOK[kind + "_DEMON"][1] if kind else FACE_LOOK[rating][1],
+                             True, (255, 255, 255))
         s.blit(t, (132 - t.get_width() // 2, 272))
         # PLAY
         r = self.info_play_rect()

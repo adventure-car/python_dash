@@ -12,7 +12,9 @@ Only **AXO** and **AugmentedMagic** may change this folder (see
   **Approve as main level** - the server puts it here with its difficulty.
 * By hand: add the level's `.json` here and give it a difficulty, either with a
   `"difficulty"` field in the file (`TEST`, `EASY`, `NORMAL`, `HARD`, `INSANE` or
-  `DEMON`) or in `_main_levels.json`:
+  `DEMON`) or in `_main_levels.json`. A demon can also say what kind of demon it is:
+  `easy-demon`, `normal-demon`, `hard-demon` or `insane-demon` (shown as "HARD DEMON"
+  and so on; plain `demon` works too):
 
 ```json
 {
