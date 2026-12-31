@@ -1,0 +1,30 @@
+{
+ "name": "Snowflake",
+ "mode": "ball",
+ "creator": "",
+ "unlock": "EVENT",
+ "colors": [
+  "ocean",
+  "blue",
+  "mono",
+  "royal"
+ ],
+ "pixels": [
+  "................",
+  "................",
+  "................",
+  "......OOOO......",
+  "....OOPWWPOO....",
+  "....OWPWWPWO....",
+  "...OPPWWWWPPO...",
+  "...OWWWSSWWWO...",
+  "...OWWWSSWWWO...",
+  "...OPPWWWWPPO...",
+  "....OWPWWPWO....",
+  "....OOPWWPOO....",
+  "......OOOO......",
+  "................",
+  "................",
+  "................"
+ ]
+}

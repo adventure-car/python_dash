@@ -1,0 +1,29 @@
+{
+ "name": "Pumpkin",
+ "mode": "cube",
+ "creator": "",
+ "unlock": "EVENT",
+ "colors": [
+  "orange",
+  "inferno",
+  "yellow"
+ ],
+ "pixels": [
+  "................",
+  ".......OEO......",
+  ".......OEO......",
+  "...OOOOOOOOOO...",
+  "...OPPSPPSPPO...",
+  "...OPKSPPSKPO...",
+  "...OPPSPPSPPO...",
+  "...OPPSPPSPPO...",
+  "...OKPSPPSPKO...",
+  "...OPKKKKKKPO...",
+  "...OPPSPPSPPO...",
+  "...OPPSPPSPPO...",
+  "...OOOOOOOOOO...",
+  "................",
+  "................",
+  "................"
+ ]
+}

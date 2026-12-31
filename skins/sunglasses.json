@@ -1,0 +1,30 @@
+{
+ "name": "Sunglasses",
+ "mode": "cube",
+ "creator": "",
+ "unlock": "EVENT",
+ "colors": [
+  "yellow",
+  "orange",
+  "ocean",
+  "classic"
+ ],
+ "pixels": [
+  "................",
+  "................",
+  "................",
+  "...OOOOOOOOOO...",
+  "...OPPPPPPPPO...",
+  "...OPPPPPPPPO...",
+  "...OKKKKKKKKO...",
+  "...OKWKPPKWKO...",
+  "...OPKKPPKKPO...",
+  "...OPPPPPPPPO...",
+  "...OPPSSSSPPO...",
+  "...OPPPPPPPPO...",
+  "...OOOOOOOOOO...",
+  "................",
+  "................",
+  "................"
+ ]
+}

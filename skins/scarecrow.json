@@ -1,0 +1,29 @@
+{
+ "name": "Scarecrow",
+ "mode": "robot",
+ "creator": "",
+ "unlock": "EVENT",
+ "colors": [
+  "inferno",
+  "classic",
+  "ocean"
+ ],
+ "pixels": [
+  "....OOOOOOOO....",
+  "....ONNNNNNO....",
+  "..OOOOOOOOOOOO..",
+  "...OYYYYYYYYO...",
+  "...OYKYYYYKYO...",
+  "...OYYYYYYYYO...",
+  "...OYKKKKKKYO...",
+  "...OOOOOOOOOO...",
+  ".OOOOOOOOOOOOOO.",
+  "YOPPSPPPPSPPSPOY",
+  ".OPSPPPPPPPSPPO.",
+  ".OOOOOOOOOOOOOO.",
+  "...ONNO..ONNO...",
+  "...OYYO..OYYO...",
+  "...OOOO..OOOO...",
+  "................"
+ ]
+}
