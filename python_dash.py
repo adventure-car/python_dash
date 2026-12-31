@@ -8339,6 +8339,57 @@ SETTING_DEFAULTS = {"accounts_folder": "", "default_practice": False, "wave_hold
 USERNAME_MAX = 20
 
 
+# The level info screen's difficulty faces: colour and name for each rating.
+FACE_LOOK = {"AUTO": ((120, 200, 255), "Auto"), "TEST": ((170, 175, 200), "Test"),
+             "EASY": ((40, 225, 60), "Easy"), "NORMAL": ((255, 238, 40), "Normal"),
+             "HARD": ((255, 152, 20), "Hard"), "INSANE": ((255, 70, 70), "Insane"),
+             "DEMON": ((235, 45, 45), "Demon"), "": ((150, 152, 175), "Unrated")}
+VOTE_DIFFS = ["EASY", "NORMAL", "HARD", "INSANE", "DEMON"]   # what players can vote for
+
+
+def draw_face(s, center, r, diff):
+    """A silly face for a difficulty (r = radius)."""
+    col = FACE_LOOK.get(diff, FACE_LOOK[""])[0]
+    cx, cy = center
+    u = r / 40.0
+    k = (0, 0, 0)
+    w = max(2, round(4 * u))
+    P = lambda x, y: (round(cx + x * u), round(cy + y * u))
+    pygame.draw.circle(s, col, center, r)
+    pygame.draw.circle(s, (70, 70, 110), center, r, max(1, round(1.5 * u)))
+
+    def eyes(y=-12):
+        for x in (-14, 10):
+            pygame.draw.rect(s, k, (*P(x, y - 2), max(2, round(5 * u)), max(2, round(5 * u))))
+    if diff == "EASY":                       # tall eyes, big open grin
+        for x in (-6, 5):
+            pygame.draw.rect(s, k, (*P(x, -32), max(2, round(4 * u)), round(26 * u)))
+        pygame.draw.rect(s, k, (*P(-21, 0), round(42 * u), round(34 * u)), w,
+                         border_bottom_left_radius=round(17 * u),
+                         border_bottom_right_radius=round(17 * u))
+    elif diff == "NORMAL":                   # smile
+        eyes()
+        pygame.draw.arc(s, k, (*P(-30, -24), round(60 * u), round(40 * u)), 3.5, 5.92, w)
+    elif diff == "HARD":                     # flat mouth
+        eyes()
+        pygame.draw.line(s, k, P(-26, 7), P(26, 7), w)
+    elif diff == "INSANE":                   # frown
+        eyes()
+        pygame.draw.arc(s, k, (*P(-30, 0), round(60 * u), round(40 * u)), 0.36, 2.78, w)
+    elif diff == "DEMON":                    # angry brows and a frown
+        eyes(-8)
+        pygame.draw.line(s, k, P(-23, -22), P(-8, -18), w)
+        pygame.draw.line(s, k, P(23, -22), P(8, -18), w)
+        pygame.draw.arc(s, k, (*P(-30, 6), round(60 * u), round(36 * u)), 0.36, 2.78, w)
+    elif diff == "AUTO":                     # asleep - it plays itself
+        for x in (-18, 6):
+            pygame.draw.line(s, k, P(x, -10), P(x + 12, -10), w)
+        pygame.draw.circle(s, k, P(0, 14), max(3, round(6 * u)), max(1, w - 1))
+    else:                                    # unrated / test: puzzled
+        eyes()
+        pygame.draw.circle(s, k, P(2, 14), max(3, round(7 * u)), max(1, w - 1))
+
+
 class Game:
     def __init__(self):
         pygame.init()
@@ -10467,7 +10518,7 @@ class Game:
                     self.say("%s is locked - collect %d coins in main levels (you have %d)"
                              % (d.name, need, self.coin_count("main")))
                     return
-                self.start_level(i)
+                self.open_info(i)
             return
         it = self.items[i]
         if it.get("type") == "admin_folder":
@@ -10887,6 +10938,8 @@ class Game:
             self.designer_event(e)
         elif st == "events":
             self.events_event(e)
+        elif st == "levelinfo":
+            self.info_event(e)
         elif st == "account":
             self.account_event(e)
         else:
@@ -12024,6 +12077,9 @@ class Game:
         if st == "events":
             self.draw_events()
             return
+        if st == "levelinfo":
+            self.draw_info()
+            return
         if st == "account":
             self.draw_account()
             return
@@ -12788,6 +12844,195 @@ class Game:
             return
         self.start_level(i)
         self.play_from_events = True
+
+    # ---------------------------------------------------------- the level info screen
+    def open_info(self, i):
+        """The screen a level opens on: its rating, your best and coins, PLAY - and for
+        an online level, players' difficulty votes."""
+        d = self.levels[i]
+        self.info = {"i": i, "votes": {"status": "none"}}
+        self.state = "levelinfo"
+        if self.info_online(d) and SERVER_URLS:
+            self.info["votes"] = {"status": "loading"}
+            run_bg(self.fetch_votes, self.info["votes"], os.path.basename(d.path),
+                   (self.server_user or {}).get("token"))
+
+    @staticmethod
+    def info_online(d):
+        return d.key.startswith("other:") and bool(d.path)
+
+    def info_level(self):
+        i = self.info["i"]
+        return self.levels[i] if 0 <= i < len(self.levels) else None
+
+    @staticmethod
+    def fetch_votes(box, level, token):
+        try:
+            box["data"] = server_call("GET", "/api/votes?level=" + urllib.parse.quote(level),
+                                      token=token)
+            box["status"] = "ok"
+        except ServerError as ex:
+            box["err"], box["status"] = str(ex), "error"
+        except Exception:
+            box["err"], box["status"] = "Couldn't reach the server", "error"
+
+    @staticmethod
+    def send_vote(box, level, diff, token):
+        try:
+            box["data"] = server_call("POST", "/api/vote", {"level": level,
+                                                           "difficulty": diff}, token=token)
+            box["status"], box["said"] = "ok", (diff or "")
+        except ServerError as ex:
+            box["err"], box["status"] = str(ex), "error"
+        except Exception:
+            box["err"], box["status"] = "Couldn't reach the server", "error"
+
+    def info_vote(self, diff):
+        d = self.info_level()
+        box = self.info["votes"]
+        if not d or not self.info_online(d) or box.get("status") in ("loading", "sending"):
+            return
+        if not (self.server_user and self.server_user.get("token")):
+            self.say("Sign in to vote on a level's difficulty")
+            return
+        if self.save.get(d.key, 0) < 100:
+            self.say("Beat the level to vote on its difficulty")
+            return
+        mine = (box.get("data") or {}).get("mine")
+        diff = "" if diff == mine else diff                # (clicking your vote takes it back)
+        box["status"] = "sending"
+        run_bg(self.send_vote, box, os.path.basename(d.path), diff, self.server_user["token"])
+
+    def info_play_rect(self):
+        r = pygame.Rect(0, 0, 270, 82)
+        r.center = (W // 2 + 30, 222)
+        return r
+
+    def info_vote_rect(self, k):
+        return pygame.Rect(W // 2 - 150 + k * 66, 448, 48, 48)
+
+    def info_back(self):
+        self.state = "select"
+        self.sel = self.info["i"]
+
+    def info_event(self, e):
+        d = self.info_level()
+        if d is None:
+            return self.info_back()
+        if e.type == pygame.KEYDOWN:
+            if e.key in (pygame.K_ESCAPE, pygame.K_BACKSPACE):
+                self.info_back()
+            elif e.key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE):
+                self.start_level(self.info["i"])
+            elif pygame.K_1 <= e.key <= pygame.K_5 and self.info_online(d):
+                self.info_vote(VOTE_DIFFS[e.key - pygame.K_1])
+        elif e.type == pygame.MOUSEBUTTONDOWN and e.button == 1:
+            if self.info_play_rect().collidepoint(e.pos):
+                self.start_level(self.info["i"])
+                return
+            if self.info_online(d):
+                for k, v in enumerate(VOTE_DIFFS):
+                    if self.info_vote_rect(k).collidepoint(e.pos):
+                        self.info_vote(v)
+                        return
+
+    def draw_info(self):
+        s = self.screen
+        d = self.info_level()
+        if d is None:
+            return self.info_back()
+        self.draw_menu_bg()
+        name = d.name
+        font = self.big if self.big.size(name)[0] < W - 60 else self.mid
+        t = font.render(name, True, (255, 255, 255))
+        s.blit(t, (W // 2 - t.get_width() // 2, 34 if font is self.big else 56))
+        by = d.author or next((r["maker"] for r in RANKED_LEVELS
+                               if r["name"] == getattr(d, "base_name", d.name)
+                               and r["maker"] != "unknown"), "")
+        if by:
+            t = self.mid.render("by " + by, True, (225, 228, 255))
+            s.blit(t, (W // 2 - t.get_width() // 2, 112))
+        rating = d.difficulty if d.difficulty in FACE_LOOK else ""
+        draw_face(s, (132, 222), 42, rating)
+        t = self.font.render(FACE_LOOK[rating][1], True, (255, 255, 255))
+        s.blit(t, (132 - t.get_width() // 2, 272))
+        # PLAY
+        r = self.info_play_rect()
+        hot = r.collidepoint(pygame.mouse.get_pos())
+        pygame.draw.rect(s, (225, 225, 225) if hot else (204, 204, 204), r)
+        pygame.draw.rect(s, (110, 110, 120), r, 2)
+        t = self.mid.render("Play!", True, (0, 0, 0))
+        s.blit(t, t.get_rect(center=r.center))
+        # your best and the coins
+        panel = pygame.Rect(260, 300, 640, 84)
+        pygame.draw.rect(s, (30, 32, 70), panel)
+        best = self.save.get(d.key, 0)
+        best = best if isinstance(best, (int, float)) else 0
+        bar = pygame.Rect(panel.x + 18, panel.y + 18, 410, 22)
+        pygame.draw.rect(s, (18, 20, 48), bar, border_radius=10)
+        if best > 0:
+            fill = bar.copy()
+            fill.w = max(bar.h, round(bar.w * min(100, best) / 100))
+            pygame.draw.rect(s, (92, 230, 120) if best >= 100 else (90, 170, 255), fill,
+                             border_radius=10)
+        t = self.mid.render("COMPLETE" if best >= 100 else "%d%%" % best if best else
+                            "NOT PLAYED YET", True, (205, 208, 225))
+        s.blit(t, (bar.right - t.get_width(), bar.bottom + 4))
+        got, total, flags = self.coin_marks(d)
+        if total:
+            for k, on in enumerate(flags[:5]):
+                c = (panel.right - 40 - (len(flags[:5]) - 1 - k) * 56, panel.centery)
+                if on:
+                    pygame.draw.circle(s, (255, 205, 50), c, 22)
+                    pygame.draw.circle(s, (255, 240, 150), c, 22, 2)
+                else:
+                    pygame.draw.circle(s, (60, 62, 100), c, 22, 3)
+        else:
+            t = self.small.render("no coins", True, (150, 155, 190))
+            s.blit(t, (panel.right - 30 - t.get_width(), panel.centery - t.get_height() // 2))
+        desc = (d.description or "").strip()
+        if desc:
+            t = self.small.render(desc[:110], True, (200, 205, 235))
+            s.blit(t, (W // 2 - t.get_width() // 2, 396))
+        # players' votes (online levels)
+        if self.info_online(d):
+            box = self.info["votes"]
+            data = box.get("data") or {}
+            counts = data.get("counts") or {}
+            mine = data.get("mine")
+            total = sum(v for v in counts.values() if isinstance(v, int))
+            if total:
+                top = max(VOTE_DIFFS, key=lambda v: (counts.get(v, 0), VOTE_DIFFS.index(v)))
+                head = "Players say %s (%d vote%s)" % (FACE_LOOK[top][1], total,
+                                                      "" if total == 1 else "s")
+            else:
+                head = "No votes yet"
+            st = box.get("status")
+            note = {"loading": "loading votes...", "sending": "sending your vote...",
+                    "error": box.get("err", "")}.get(st, "")
+            if st == "none":
+                note = "no server set up"
+            elif st == "ok" and not note:
+                note = ("your vote: %s (click it again to take it back)"
+                        % FACE_LOOK[mine][1] if mine else
+                        "click a face to vote" if self.save.get(d.key, 0) >= 100 else
+                        "beat it to vote")
+            t = self.small.render("VOTE DIFFICULTY  -  %s  -  %s" % (head, note), True,
+                                  (225, 228, 255))
+            s.blit(t, (W // 2 - t.get_width() // 2, 424))
+            for k, v in enumerate(VOTE_DIFFS):
+                r = self.info_vote_rect(k)
+                if v == mine:
+                    pygame.draw.circle(s, (255, 255, 255), r.center, 27, 3)
+                draw_face(s, r.center, 22, v)
+                n = counts.get(v, 0)
+                if n:
+                    t = self.micro.render(str(n), True, (255, 255, 255))
+                    s.blit(t, (r.right - 4, r.y - 2))
+        t = self.tiny.render("ENTER / click Play!: play     %sESC: back" % (
+            "1-5 / click a face: vote     " if self.info_online(d) else ""), True,
+            (170, 175, 210))
+        s.blit(t, (W // 2 - t.get_width() // 2, H - 22))
 
     def events_event(self, e):
         evs = self.sorted_events()
